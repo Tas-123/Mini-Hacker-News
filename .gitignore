@@ -1,0 +1,41 @@
+# Python virtual environments
+.venv/
+venv/
+
+# Node dependencies
+node_modules/
+
+# Build & bundler outputs
+dist/
+build/
+.vite/
+
+# Environment variables (keep example template)
+.env
+.env.*
+!.env.example
+
+# Python cache & test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Certificates & private keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, temporary files, and local database artifacts
+logs/
+*.log
+*.tmp
+*.temp
+*.db
+*.sqlite
+*.sqlite3
+
+# Local backup files
+apps/frontend/backup/
+apps/frontend/src/pages/*.bak
+
