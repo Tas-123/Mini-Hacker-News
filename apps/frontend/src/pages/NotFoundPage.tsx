@@ -6,7 +6,7 @@ import '../App.css'
 
 function NotFoundPage() {
   return (
-    <>
+    <div className="site-shell">
       <Header />
 
       <main className="content-section">
@@ -22,7 +22,7 @@ function NotFoundPage() {
       </main>
 
       <Footer />
-    </>
+    </div>
   )
 }
 

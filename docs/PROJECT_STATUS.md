@@ -1,0 +1,202 @@
+# Mini Hacker News — Project Status
+
+**Last Updated:** 2026-12-17  
+**Current Phase:** Phase 9 — Production Deployment & Release Readiness (**Implemented & Verified, Awaiting Approval**)  
+**Next Milestone:** Phase 10 — TBD (candidate: RSS fetch automation / public RSS output; awaiting owner decision)
+
+---
+
+## Architecture & Environment Summary
+- **Frontend:** React 19, TypeScript, Vite (`apps/frontend`, dev port `5173`, `/api` proxy → `http://127.0.0.1:8001`)
+- **Backend:** FastAPI, Pydantic v2, SQLAlchemy 2.x (synchronous), Alembic, Uvicorn (`apps/backend`, Python `3.14.11` in `.venv`)
+- **Database:** PostgreSQL 16 Alpine via Docker Compose (`mini-hacker-news-postgres` on `127.0.0.1:5433->5432`)
+- **Git / GitHub:** `main` branch connected to `https://github.com/Tas-123/Mini-Hacker-News.git` (initial commit `57074582e783fcba092918195bdcb6a4a72fe1f0`; Phase 3–6 changes currently uncommitted locally per workflow rules)
+
+---
+
+## Completed Phases
+
+### Frontend Phases 1–4 & GitHub Setup
+- Restored UTF-8 symbols and fixed `.article-card` / `.featured-article` link styling in `HomePage.tsx` and `App.css`.
+- Migrated `Header.tsx` and `Footer.tsx` to React Router `<Link>` and added `useLocation` hash-scroll handling in `HomePage.tsx`.
+- Unified subpage `.site-shell` layout, `.back-link`, heading typography (`h1`/`h2`), `.featured-article > .article-art`, and `.empty-state` button links across `ArticlePage.tsx`, `CategoryPage.tsx`, `SearchPage.tsx`, and `NotFoundPage.tsx`.
+- Configured root `.gitignore` and pushed initial commit to `origin/main`.
+
+### Backend Phases 2–4
+- Configured `docker-compose.yml`, `.env.example`, and local `.env` for PostgreSQL 16 Alpine on `127.0.0.1:5433`.
+- Created SQLAlchemy 2.x models (`User`, `Category`, `Article`, `RSSSource`, `RSSItem`), initialized Alembic, and applied migration `533f5815c88a`.
+- Created idempotent seed script `apps/backend/app/db/seed.py` (6 categories, 8 published articles).
+- Implemented public API endpoints: `GET /api/v1/health`, `GET /api/v1/articles`, `GET /api/v1/articles/{slug}`, `GET /api/v1/categories`, `GET /api/v1/categories/{slug}`.
+
+### Phase 5 — React Frontend–Backend API Integration
+- Added `server.proxy` in `apps/frontend/vite.config.ts` (`/api` → `http://127.0.0.1:8001`).
+- Created `apps/frontend/src/types/api.ts` and `apps/frontend/src/api/news.ts`.
+- Connected `HomePage.tsx`, `ArticlePage.tsx`, `CategoryPage.tsx`, and `SearchPage.tsx` to backend APIs while preserving existing design and static `trending` sidebar.
+
+### Phase 6 — Admin Authentication & Authorization
+#### Security Decisions
+- **Password Hashing:** Argon2 via `pwdlib[argon2]` (`PasswordHash.recommended()`).
+- **JWT Sessions:** `PyJWT` (`HS256`, configurable `ACCESS_TOKEN_EXPIRE_MINUTES`, default 60m) stored exclusively in an `HttpOnly`, `SameSite=Lax`, `Path=/api` cookie (`mhn_access_token`); `Secure=True` in `production`. Never stored in `localStorage` or `sessionStorage`.
+- **Database Verification:** `get_current_user` and `require_admin` re-query PostgreSQL on every request to verify `user.is_active` and `user.role == "admin"`.
+- **Generic Auth Errors & Rate Limiting:** Invalid/inactive logins return generic `401 Invalid credentials`; `LoginRateLimiter` enforces a 5-attempts/60s sliding window per client IP (`429`).
+- **CSRF Protection:** `verify_csrf_origin` validates `Origin` (or `Referer` origin) against `CORS_ORIGINS` on cookie-authenticated state-changing requests (`POST /api/v1/auth/logout`).
+- **Production Secret Validation:** `Settings.validate_security_settings` rejects missing, `< 32`-char, or placeholder `SECRET_KEY` values when `APP_ENV=production`.
+- **Logout Cookie Clearing:** `delete_cookie` uses matching `path="/api"`, `httponly=True`, `samesite`, and `secure` attributes.
+
+#### Files Created / Modified in Phase 6
+- `apps/backend/app/core/config.py` (modified)
+- `apps/backend/app/core/security.py` (created)
+- `apps/backend/app/schemas/auth.py` (created)
+- `apps/backend/app/api/deps.py` (created)
+- `apps/backend/app/api/v1/auth.py` (created)
+- `apps/backend/app/main.py` (modified)
+- `apps/backend/app/db/create_admin.py` (created — reads `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` from env or interactive prompt; no hardcoded credentials)
+- `apps/backend/tests/test_auth_api.py` (created)
+- `apps/frontend/src/types/api.ts` (modified)
+- `apps/frontend/src/api/auth.ts` (created)
+- `apps/frontend/src/components/auth/RequireAdmin.tsx` (created)
+- `apps/frontend/src/pages/AdminLoginPage.tsx` (created)
+- `apps/frontend/src/pages/AdminPage.tsx` (created)
+- `apps/frontend/src/App.tsx` (modified)
+- `apps/frontend/src/App.css` (modified — added `.admin-card` / `.admin-form` styles)
+
+### Phase 7 — Admin Editorial & Category Management
+#### Business Rules & Security Decisions
+- **Admin Authorization & CSRF:** All `/api/v1/admin/*` endpoints enforce `Depends(require_admin)`; all `POST`/`PATCH`/`DELETE` endpoints also enforce `Depends(verify_csrf_origin)`.
+- **Single-Featured Exclusivity:** Setting `is_featured=True` on an article atomically unfeatures any previously featured article within the same database transaction.
+- **Publish / Unpublish Timestamps:** Creating or updating an article to `status="published"` sets `published_at` (UTC); unpublishing (`status="draft"`) clears `published_at = None`, and public APIs strictly filter `status == "published"`.
+- **Conflict & Safe Deletion Handling:** Duplicate article slugs and category names/slugs return `409 Conflict`. Deleting a category with assigned articles returns `409 Conflict` (`"Cannot delete category while articles are assigned to it"`).
+- **Database Decision:** No schema or migration changes were needed; existing `articles` and `categories` tables and `ondelete="RESTRICT"` constraint support all Phase 7 requirements.
+
+#### Admin Endpoints Added
+- `GET /api/v1/admin/articles`, `GET /api/v1/admin/articles/{article_id}`, `POST /api/v1/admin/articles`, `PATCH /api/v1/admin/articles/{article_id}`, `DELETE /api/v1/admin/articles/{article_id}`
+- `GET /api/v1/admin/categories`, `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/{category_id}`, `DELETE /api/v1/admin/categories/{category_id}`
+
+#### Files Created / Modified in Phase 7
+- `apps/backend/app/schemas/admin.py` (created)
+- `apps/backend/app/api/v1/admin_articles.py` (created)
+- `apps/backend/app/api/v1/admin_categories.py` (created)
+- `apps/backend/app/main.py` (modified)
+- `apps/backend/tests/test_admin_api.py` (created)
+- `apps/frontend/src/types/api.ts` (modified)
+- `apps/frontend/src/api/admin.ts` (created)
+- `apps/frontend/src/components/admin/ArticleForm.tsx` (created & hardened — explicit category loading/error/empty states and derived default selection)
+- `apps/frontend/src/components/admin/CategoryManager.tsx` (created)
+- `apps/frontend/src/pages/AdminPage.tsx` (modified & hardened — tracks `categoriesLoaded` and `categoriesError` with retry support)
+- `apps/frontend/src/App.css` (modified — added `.admin-*` workspace styles and explicit `<select>` / `<option>` contrast rules)
+
+### Phase 8 — RSS Feed Integration & News Ingestion Pipeline — **APPROVED / COMPLETE**
+#### Implementation Summary
+Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Admins configure sources, fetch feeds on demand (single or all active), review plain-text excerpts, and convert items into local article **drafts** — nothing is scraped in full or auto-published.
+#### Security & Business Rules
+- **Admin-Only Access:** All `/api/v1/admin/rss-*` endpoints require `Depends(require_admin)`; all state-changing endpoints (`POST`/`PATCH`/`DELETE`) additionally enforce `Depends(verify_csrf_origin)` (Origin/Referer validation against `CORS_ORIGINS`).
+- **SSRF Protection:** `validate_public_http_url` allows only `http`/`https`, rejects localhost/`.local` hostnames and any hostname resolving (via DNS) to non-public IPs. `SafeRedirectHandler` re-validates every redirect hop and caps redirects at 3. Requests use a 10s timeout and a 2 MB response cap.
+- **Copyright / No Auto-Publish:** Only feed metadata and plain-text excerpts (HTML stripped, ≤ 320 chars) are stored. Converted articles are created with `status="draft"`, `published_at=NULL`, content limited to a source-reference link — never scraped full articles and never auto-published.
+- **Duplicate Prevention:** Items are deduplicated per source by GUID (RSS `<guid>` / Atom `<id>`, falling back to the normalized link), backed by `UniqueConstraint(rss_source_id, guid)`; link collisions within/across fetches are also skipped.
+- **Partial-Failure Isolation:** `fetch-all` ingests each active source independently and returns per-source `fetched`/`not_modified`/`error` results without exposing internal exception details.
+- **Conditional Requests:** `ETag`/`Last-Modified` are stored per source and sent as `If-None-Match`/`If-Modified-Since`; HTTP 304 short-circuits ingestion.
+
+#### Admin Endpoints Added
+- `GET/POST /api/v1/admin/rss-sources`, `PATCH/DELETE /api/v1/admin/rss-sources/{source_id}`
+- `POST /api/v1/admin/rss-sources/fetch-all`, `POST /api/v1/admin/rss-sources/{source_id}/fetch`
+- `GET /api/v1/admin/rss-items` (pagination, `source_id` filter, `status=all|pending|converted`)
+- `POST /api/v1/admin/rss-items/{item_id}/convert` (creates draft article, `409` on re-convert)
+
+#### Files Created / Modified in Phase 8
+- `apps/backend/app/schemas/rss.py` (created)
+- `apps/backend/app/services/rss_fetcher.py` (created — SSRF validation, safe redirect handling, RSS 2.0/Atom parsing, bounded fetch)
+- `apps/backend/app/api/v1/admin_rss.py` (created)
+- `apps/backend/app/main.py` (modified — router registration)
+- `apps/backend/tests/test_rss_api.py` (created)
+- `apps/frontend/src/types/api.ts` (modified — RSS types)
+- `apps/frontend/src/api/rss.ts` (created)
+- `apps/frontend/src/components/admin/RssManager.tsx` (created)
+- `apps/frontend/src/pages/AdminPage.tsx` (modified — RSS Feeds tab)
+- `apps/frontend/src/App.css` (modified — admin/RSS styles)
+
+#### Database
+- No migration required; existing `rss_sources` / `rss_items` tables (Phase 3) fully support Phase 8.
+
+#### Phase 8 Closure Record (2026-12-17 — APPROVED)
+- **Status:** APPROVED / COMPLETE by project owner after API-level and browser-level verification.
+- **Test evidence:** Backend `22/22` tests passed; frontend `npm run build` passed (42 modules, 0 TS errors); `npm run lint` — 0 warnings, 0 errors (22 files).
+- **Live API verification:** Performed against Uvicorn `127.0.0.1:8002` + PostgreSQL — real feed fetch (50 items), dedup on re-fetch (0 new / 50 skipped), fetch-all partial-failure isolation, review queue filters/pagination, draft conversion (`201`), re-convert (`409`), public API draft exclusion (`404`), unauthenticated (`401`), CSRF (`403`), SSRF rejections (`422`).
+- **Browser verification:** Completed via temporary Vite `5174` + temporary Uvicorn `8003` (CORS_ORIGINS env-extended for the test origin only). Confirmed: admin login, RSS Feeds tab, source listing, review queue, per-source Fetch ("Fetched 50 items (0 new, 50 skipped)"), draft article visible in admin list, no frontend errors.
+- **Existing test data (intentional, retained):** RSS source ID `1` ("The Hacker News (verify)", `https://feeds.feedburner.com/TheHackersNews`), 50 `rss_items`, draft article ID `10`.
+- **Temporary accounts:** The `rssverify` test admin account was deleted after verification; the original admin account is unchanged.
+- **Git:** No commit or push was performed; all Phase 3–8 work remains uncommitted locally per workflow rules.
+- **Remaining environment limitation:** `apps/frontend/vite.config.ts` still proxies `/api` → `http://127.0.0.1:8001`, and port `8001` still runs the pre-Phase-8 backend (no RSS routes). Browser use of the RSS tab via the normal `localhost:5173` setup requires restarting the backend on port `8001` with current code (or an approved permanent port/proxy change). This was deliberately left unchanged pending owner approval. **Note:** the Phase 9 containerized stack on `http://localhost:8080` runs the full current codebase and does not have this limitation.
+
+### Phase 9 — Production Deployment & Release Readiness
+#### Architecture
+- `docker-compose.yml` extended (postgres service **unchanged**) with three new services:
+  - `migrate` — one-shot `alembic upgrade head`, runs after postgres healthy, before backend.
+  - `backend` — FastAPI/Uvicorn on container port `8000` (no host port), waits for `migrate` completion, HTTP healthcheck on `/api/v1/health`.
+  - `frontend` — multi-stage build (`node:24-alpine` → `npm run build` → `nginx:1.27-alpine`), host port `${WEB_PORT:-8080}:80`, waits for backend healthy.
+- `apps/frontend/nginx.conf` — SPA fallback (`try_files … /index.html`), `/api/` reverse proxy to `backend:8000` with `Host`/`X-Real-IP`/`X-Forwarded-For`/`X-Forwarded-Proto`, 30-day immutable caching for `/assets/`, `no-cache` for HTML, security headers (nosniff, DENY frame, referrer/permissions policy).
+- Backend container connects via service DNS (`postgres:5432`); host `DATABASE_URL` (`127.0.0.1:5433`) remains for local dev only. Compose appends `http://localhost:${WEB_PORT}`/`127.0.0.1` to `CORS_ORIGINS` so CSRF origin checks pass on the deployed origin.
+- `APP_ENV` stays `development` for local HTTP (Secure cookies require HTTPS — documented); `production` enforces strong `SECRET_KEY`.
+
+#### Files Created / Modified in Phase 9
+- `apps/backend/Dockerfile`, `apps/backend/.dockerignore` (created)
+- `apps/backend/app/core/config.py` (modified — guard `parents[4]` index so settings load inside containers at `/app/app/core/config.py`; no behavior change in repo layout)
+- `apps/frontend/Dockerfile`, `apps/frontend/.dockerignore`, `apps/frontend/nginx.conf` (created)
+- `docker-compose.yml` (modified — added migrate/backend/frontend)
+- `.env.example` (modified — documented `WEB_PORT`, container vs host `DATABASE_URL`, production cookie notes)
+- `docs/DEPLOYMENT.md` (created — full deployment runbook)
+
+#### Verification Evidence (Phase 9)
+- **Regression:** backend `22/22` tests passed (5.1s); frontend `npm run build` passed; `npm run lint` clean; `docker compose config` valid.
+- **Docker build:** `python:3.14-slim`, `node:24-alpine`, `nginx:1.27-alpine` images built successfully (first attempt failed on full C: drive — environmental, resolved by owner freeing space).
+- **Stack health:** `docker compose ps` — postgres/backend/frontend all `healthy`; `migrate` exited `0` (alembic no-op, DB already at head).
+- **Data preservation:** counts identical before/after — users=1, categories=6, articles=10, rss_sources=1, rss_items=50.
+- **Live checks via `http://localhost:8080` (nginx):** homepage/`/article/:slug`/`/category/:slug`/`/search`/`/admin` SPA routes all `200`; `/api/v1/health` → `{"status":"ok","database":"connected"}`; admin login `200` (cookie session persists); admin articles total=10; RSS sources list; review queue 49 pending/1 converted; RSS fetch → `50 fetched, 0 new, 50 skipped` (dedup); unauthenticated admin → `401`; POST without/with bad Origin → `403`; re-convert → `409`; draft article slug → public `404`, not in public listing.
+- **Browser verification (nginx deployment):** login page → sign-in → `/admin` dashboard → RSS Feeds tab renders source + review queue; no frontend errors.
+- **Cleanup:** temporary `rssverify` admin deleted after verification; test source ID 1 and draft article ID 10 retained.
+
+#### Known Limitations
+- Local deployment is **plain HTTP**; `APP_ENV=production` + HTTPS termination required for `Secure` cookies and production secret enforcement (see `docs/DEPLOYMENT.md`).
+- Backend container has no host port — API is only reachable through nginx (by design).
+- Dev environment unchanged: Vite `5173` → `127.0.0.1:8001` still points at the older backend process (Phase 8 port caveat still applies to the dev workflow only).
+
+---
+
+## Verification Evidence (Phase 6 – Phase 8)
+- **Backend Automated Tests** (`E:\Mini-Hacker-News\.venv\Scripts\python.exe -m unittest discover -s tests -v`, run from `apps/backend`):
+  - **22 / 22 tests passed in 4.110s** (`test_admin_api.py`: 3; `test_auth_api.py`: 7; `test_public_api.py`: 8; `test_rss_api.py`: 4 — RSS 2.0/Atom parsing, admin+CSRF enforcement, SSRF/DNS/redirect validation, dedup, partial fetch failure, 304 conditional fetch, draft conversion & re-convert 409).
+- **Frontend Production Build** (`npm.cmd run build` → `tsc -b && vite build`):
+  - Passed (`42 modules transformed`, built in `371ms`, `0` TypeScript errors).
+- **Frontend Linter** (`npm.cmd run lint` → `oxlint`):
+  - Passed (`0 warnings, 0 errors`; `22 files` checked).
+- **Live HTTP Verification** (temporary Uvicorn on `127.0.0.1:8002` against PostgreSQL):
+  - `GET /api/v1/health` → `200`
+  - `GET /api/v1/articles?page=1&page_size=2` → `200`
+  - `GET /api/v1/admin/articles` (unauthenticated) → `401`
+  - `GET /api/v1/admin/categories` (unauthenticated) → `401`
+- **Phase 8 Live HTTP Verification** (Uvicorn on `127.0.0.1:8002` against PostgreSQL 16; temporary `rssverify` admin created via `create_admin.py` and deleted afterwards):
+  - `GET /api/v1/admin/rss-sources` unauthenticated → `401`
+  - `POST /api/v1/admin/rss-sources` with `http://localhost:8001/feed.xml` → `422` (SSRF)
+  - `POST /api/v1/admin/rss-sources` with `http://169.254.169.254/...` → `422` (link-local IP)
+  - `POST /api/v1/admin/rss-sources` (real feed `https://feeds.feedburner.com/TheHackersNews`) → `201`
+  - `POST /api/v1/admin/rss-sources/1/fetch` → `200`, `items_fetched=50`, `items_created=50`
+  - Repeat fetch → `200`, `items_created=0`, `duplicates_skipped=50` (dedup verified live)
+  - `POST /api/v1/admin/rss-sources/fetch-all` → `200`, per-source result summary
+  - `GET /api/v1/admin/rss-items?status=pending` → `200`, pagination + `pending_count=49`, `converted_count=1` after conversion
+  - `PATCH /api/v1/admin/rss-sources/1` `is_active` toggle → `200` (restored to active)
+  - `POST /api/v1/admin/rss-items/1/convert` → `201`, article `status="draft"`, `published_at=null`, source attribution preserved
+  - Repeat convert of same item → `409`
+  - Draft article slug → public `GET /api/v1/articles/{slug}` → `404`; absent from public listing
+  - State-changing POST without `Origin` header → `403` (CSRF)
+  - **Browser Verification (completed 2026-12-17):** Since port `8001` runs pre-Phase-8 code and `CORS_ORIGINS` only whitelists `localhost:5173`, a temporary Vite instance was run on `5174` (`--bypass-lock`) proxied to a temporary Uvicorn on `8003` launched with `CORS_ORIGINS` extended to include `5174` (env override only — no file changes). Verified in-browser: admin login (session cookie), RSS Feeds tab loads source "The Hacker News (verify)" (Active, 50 items), review queue shows 49 pending / 1 converted with excerpts, per-source "Fetch" returns "Fetched 50 items (0 new, 50 skipped)", converted draft article #10 appears as DRAFT in the admin article list, public homepage renders normally, no frontend errors. All temporary processes/config were reverted afterwards; `vite.config.ts` proxy remains `→ 8001`.
+  - **Port caveat for future sessions:** The owner's Vite dev server on `5173` still proxies `/api` to `8001`, which runs pre-Phase-8 code (no RSS routes). To use the RSS tab in the browser, restart the backend on `8001` with current code (or approve a permanent proxy/port change).
+- **Phase 6 Manual Browser Verification (Approved & Passed)**:
+  - Admin dashboard (`/admin`) remains accessible after page refresh (`HttpOnly` cookie session persists).
+  - Sign out clears the session cookie and redirects to `/admin/login`.
+  - Accessing `/admin` after logout redirects to `/admin/login`.
+
+---
+
+## Known Limitations & Remaining Tasks
+- **In-Memory Login Rate Limiter (Production Limitation):** `LoginRateLimiter` is in-memory per process and keyed by `request.client.host`. Before multi-worker or reverse-proxy production deployment (e.g., Nginx), enable proxy header forwarding (`--proxy-headers`) and migrate rate limiting to a shared store (e.g., Redis).
+- **Phase 7, 8 & 9 Verification:** All completed and passed (see Verification Evidence). Phase 9 adds a fully working containerized deployment at `http://localhost:8080` (`docker compose up -d`). Remaining items: GitHub commit/push (awaiting approval) and future phases (RSS scheduling, public RSS output, HTTPS/VPS).
+

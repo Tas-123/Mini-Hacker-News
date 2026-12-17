@@ -1,26 +1,28 @@
 
+import { Link } from 'react-router-dom'
+
 function Header() {
   return (
     <header className="site-header">
       <div className="header-inner">
-        <a className="brand" href="/" aria-label="Mini Hacker News home">
+        <Link className="brand" to="/" aria-label="Mini Hacker News home">
           <span className="brand-mark">M</span>
           <span>
             <strong>MINI HACKER</strong>
             <small>NEWS</small>
           </span>
-        </a>
+        </Link>
 
         <nav className="main-nav" aria-label="Main navigation">
-          <a className="nav-link active" href="/#latest">News</a>
-          <a className="nav-link" href="/#categories">Categories</a>
-          <a className="nav-link" href="/#trending">Trending</a>
-          <a className="nav-link" href="/#about">About</a>
+          <Link className="nav-link active" to="/#latest">News</Link>
+          <Link className="nav-link" to="/#categories">Categories</Link>
+          <Link className="nav-link" to="/#trending">Trending</Link>
+          <Link className="nav-link" to="/#about">About</Link>
         </nav>
 
-        <a className="header-button" href="/#latest">
+        <Link className="header-button" to="/#latest">
           Explore News <span>↗</span>
-        </a>
+        </Link>
       </div>
     </header>
   )

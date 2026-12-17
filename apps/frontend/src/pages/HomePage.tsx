@@ -1,45 +1,85 @@
-
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { articles, categories, trending } from '../data/articles'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { fetchArticles, fetchCategories, formatRelativeTime } from '../api/news'
+import { trending } from '../data/articles'
+import type { ArticleListItem, CategoryListItem } from '../types/api'
 import Header from '../components/layout/Header'
 import Footer from '../components/layout/Footer'
 import '../App.css'
+
 function HomePage() {
   const navigate = useNavigate()
+  const { hash, key } = useLocation()
   const [activeCategory, setActiveCategory] = useState('All News')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [categories, setCategories] = useState<CategoryListItem[]>([])
+  const [articles, setArticles] = useState<ArticleListItem[]>([])
+  const [featuredArticle, setFeaturedArticle] = useState<ArticleListItem | null>(null)
+  const [totalArticles, setTotalArticles] = useState(0)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const pageSize = 4
+  const requestKey = `${page}:${search.trim()}`
+  const loading = loadedKey !== requestKey
 
-  const filteredArticles = useMemo(() => {
-    const query = search.trim().toLowerCase()
+  useEffect(() => {
+    if (!hash) {
+      return
+    }
 
-    return articles.filter((article) => {
-      const matchesCategory =
-        activeCategory === 'All News' ||
-        article.category === activeCategory
+    const target = document.getElementById(hash.slice(1))
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [hash, key])
 
-      const matchesSearch =
-        !query ||
-        `${article.title} ${article.excerpt} ${article.category} ${article.source}`
-          .toLowerCase()
-          .includes(query)
+  useEffect(() => {
+    const controller = new AbortController()
 
-      return matchesCategory && matchesSearch
+    fetchCategories(controller.signal)
+      .then((data) => {
+        setCategories(data.items)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return
+        }
+        // Keep All News button usable even if categories fail to load
+      })
+
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    fetchArticles({
+      page,
+      pageSize,
+      q: search.trim() || undefined,
+      signal: controller.signal,
     })
-  }, [activeCategory, search])
+      .then((data) => {
+        setArticles(data.items)
+        setTotalArticles(data.total)
+        setTotalPages(data.total_pages)
+        setFeaturedArticle(data.featured)
+        setError(null)
+        setLoadedKey(requestKey)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return
+        }
+        setError(err instanceof Error ? err.message : 'Unable to load articles.')
+        setLoadedKey(requestKey)
+      })
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredArticles.length / pageSize),
-  )
-
-  const visibleArticles = filteredArticles.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
-  )
+    return () => controller.abort()
+  }, [page, search, requestKey])
 
   function changeCategory(category: string) {
     setActiveCategory(category)
@@ -126,7 +166,7 @@ function HomePage() {
               <p>Explore what's happening across the cybersecurity world.</p>
             </div>
             <span className="article-count">
-              {filteredArticles.length} ARTICLES
+              {totalArticles} ARTICLES
             </span>
           </div>
 
@@ -134,21 +174,23 @@ function HomePage() {
             <div className="news-main">
               <div className="filter-toolbar" id="categories">
                 <div className="category-list">
+                  <button
+                    className={`category-button ${
+                      activeCategory === 'All News' ? 'selected' : ''
+                    }`}
+                    onClick={() => changeCategory('All News')}
+                  >
+                    All News
+                  </button>
                   {categories.map((category) => (
                     <button
-                      key={category}
-                      className={`category-button ${activeCategory === category ? 'selected' : ''
-                        }`}
-                      onClick={() => {
-                        if (category === 'All News') {
-                          changeCategory(category)
-                        } else {
-                          const slug = category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-                          navigate(`/category/${slug}`)
-                        }
-                      }}
+                      key={category.id}
+                      className={`category-button ${
+                        activeCategory === category.name ? 'selected' : ''
+                      }`}
+                      onClick={() => navigate(`/category/${category.slug}`)}
                     >
-                      {category}
+                      {category.name}
                     </button>
                   ))}
                 </div>
@@ -180,9 +222,9 @@ function HomePage() {
                 </label>
               </div>
 
-              {page === 1 && activeCategory === 'All News' && !search && (
+              {page === 1 && activeCategory === 'All News' && !search && featuredArticle && (
                 <Link
-                  to={`/article/${articles[0].title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`}
+                  to={`/article/${featuredArticle.slug}`}
                   className="featured-article"
                 >
                   <div className="featured-art">
@@ -197,13 +239,13 @@ function HomePage() {
                   <div className="featured-info">
                     <div className="article-meta">
                       <span className="article-category">FEATURED STORY</span>
-                      <span>{articles[0].time}</span>
+                      <span>{formatRelativeTime(featuredArticle.published_at)}</span>
                     </div>
-                    <h3>{articles[0].title}</h3>
-                    <p>{articles[0].excerpt}</p>
+                    <h3>{featuredArticle.title}</h3>
+                    <p>{featuredArticle.excerpt}</p>
                     <div className="article-footer">
-                      <span>{articles[0].source}</span>
-                      <span>{articles[0].readTime}</span>
+                      <span>{featuredArticle.source}</span>
+                      <span>{featuredArticle.read_time}</span>
                     </div>
                   </div>
                 </Link>
@@ -215,8 +257,36 @@ function HomePage() {
               </div>
 
               <div className="article-list">
-                {visibleArticles.map((article) => (
-                  <Link to={`/article/${article.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`} className="article-card" key={article.id}>
+                {loading && (
+                  <div className="empty-state">
+                    <span>⌕</span>
+                    <h3>Loading stories...</h3>
+                    <p>Fetching the latest cybersecurity coverage.</p>
+                  </div>
+                )}
+
+                {!loading && error && (
+                  <div className="empty-state">
+                    <span>⚠</span>
+                    <h3>Unable to load stories</h3>
+                    <p>{error}</p>
+                    <button
+                      onClick={() => {
+                        changeSearch('')
+                        changeCategory('All News')
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {!loading && !error && articles.map((article) => (
+                  <Link
+                    to={`/article/${article.slug}`}
+                    className="article-card"
+                    key={article.id}
+                  >
                     <div className={`article-art ${article.theme}`}>
                       <span>{article.icon}</span>
                     </div>
@@ -224,22 +294,22 @@ function HomePage() {
                     <div className="article-content">
                       <div className="article-meta">
                         <span className="article-category">
-                          {article.category}
+                          {article.category.name}
                         </span>
-                        <span>{article.time}</span>
+                        <span>{formatRelativeTime(article.published_at)}</span>
                       </div>
                       <h3>{article.title}</h3>
                       <p>{article.excerpt}</p>
                       <div className="article-footer">
                         <span>{article.source}</span>
-                        <span>{article.readTime}</span>
+                        <span>{article.read_time}</span>
                       </div>
                     </div>
                     <span className="article-arrow">↗</span>
                   </Link>
                 ))}
 
-                {visibleArticles.length === 0 && (
+                {!loading && !error && articles.length === 0 && (
                   <div className="empty-state">
                     <span>⌕</span>
                     <h3>No stories found</h3>
@@ -256,7 +326,7 @@ function HomePage() {
                 )}
               </div>
 
-              {filteredArticles.length > 0 && (
+              {!loading && !error && totalArticles > 0 && (
                 <div className="pagination">
                   <span>
                     Page {page} of {totalPages}
@@ -266,7 +336,7 @@ function HomePage() {
                       disabled={page === 1}
                       onClick={() => setPage((current) => current - 1)}
                     >
-                      â† Previous
+                      ← Previous
                     </button>
                     <button
                       disabled={page === totalPages}
@@ -326,4 +396,3 @@ function HomePage() {
 }
 
 export default HomePage
-
