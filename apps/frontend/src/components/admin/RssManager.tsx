@@ -9,6 +9,8 @@ import {
   fetchSingleRssSource,
   updateRssSource,
 } from '../../api/rss'
+import EmptyState from '../ui/EmptyState'
+import Pagination from '../ui/Pagination'
 import type {
   AdminArticleItem,
   AdminCategoryItem,
@@ -331,11 +333,10 @@ function RssManager({ categories, onDraftCreated }: RssManagerProps) {
         )}
 
         {sources.length === 0 ? (
-          <div className="empty-state">
-            <span>⌕</span>
-            <h3>No RSS sources configured</h3>
-            <p>Add a public cybersecurity RSS/Atom feed above to begin ingestion.</p>
-          </div>
+          <EmptyState
+            title="No RSS sources configured"
+            message="Add a public cybersecurity RSS/Atom feed above to begin ingestion."
+          />
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table">
@@ -458,11 +459,10 @@ function RssManager({ categories, onDraftCreated }: RssManagerProps) {
         </div>
 
         {items.length === 0 ? (
-          <div className="empty-state">
-            <span>⌕</span>
-            <h3>No RSS items in this view</h3>
-            <p>Fetch an active RSS source to populate items for review.</p>
-          </div>
+          <EmptyState
+            title="No RSS items in this view"
+            message="Fetch an active RSS source to populate items for review."
+          />
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table">
@@ -516,22 +516,12 @@ function RssManager({ categories, onDraftCreated }: RssManagerProps) {
         )}
 
         {totalItems > 0 && (
-          <div className="pagination">
-            <span>
-              Page {page} of {totalPages} ({totalItems} items)
-            </span>
-            <div>
-              <button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
-                ← Previous
-              </button>
-              <button
-                disabled={page === totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next →
-              </button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            summary={`Page ${page} of ${totalPages} (${totalItems} items)`}
+          />
         )}
       </div>
     </div>

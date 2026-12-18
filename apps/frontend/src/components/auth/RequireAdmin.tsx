@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { fetchCurrentUser } from '../../api/auth'
+import { useApiResource } from '../../hooks/useApiResource'
 import type { UserPublic } from '../../types/api'
 import Header from '../layout/Header'
 import Footer from '../layout/Footer'
+import EmptyState from '../ui/EmptyState'
 
 type RequireAdminProps = {
   children: (user: UserPublic) => ReactNode
@@ -11,38 +13,21 @@ type RequireAdminProps = {
 
 function RequireAdmin({ children }: RequireAdminProps) {
   const location = useLocation()
-  const [user, setUser] = useState<UserPublic | null>(null)
-  const [checked, setChecked] = useState(false)
+  const { data: user, loading } = useApiResource<UserPublic>(
+    (signal) => fetchCurrentUser(signal),
+    [],
+  )
 
-  useEffect(() => {
-    const controller = new AbortController()
-
-    fetchCurrentUser(controller.signal)
-      .then((currentUser) => {
-        setUser(currentUser)
-        setChecked(true)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return
-        }
-        setUser(null)
-        setChecked(true)
-      })
-
-    return () => controller.abort()
-  }, [])
-
-  if (!checked) {
+  if (loading) {
     return (
       <div className="site-shell">
         <Header />
         <main className="content-section">
-          <div className="empty-state">
-            <span>⌘</span>
-            <h3>Checking session...</h3>
-            <p>Verifying administrator authorization.</p>
-          </div>
+          <EmptyState
+            icon="⌘"
+            title="Checking session..."
+            message="Verifying administrator authorization."
+          />
         </main>
         <Footer />
       </div>

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { fetchArticles, formatRelativeTime } from '../api/news'
-import type { ArticleListItem } from '../types/api'
+import { fetchArticles } from '../api/news'
+import { useApiResource } from '../hooks/useApiResource'
+import ArticleCard from '../components/ui/ArticleCard'
+import EmptyState from '../components/ui/EmptyState'
+import LoadingState from '../components/ui/LoadingState'
 import Header from '../components/layout/Header'
 import Footer from '../components/layout/Footer'
 import '../App.css'
@@ -9,35 +11,19 @@ import '../App.css'
 function SearchPage() {
   const [searchParams] = useSearchParams()
   const query = searchParams.get('q')?.trim() || ''
-  const [results, setResults] = useState<ArticleListItem[]>([])
-  const [loadedQuery, setLoadedQuery] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
-  const loading = Boolean(query) && loadedQuery !== query
+  const resource = useApiResource(
+    (signal) => fetchArticles({ q: query, pageSize: 50, signal }),
+    [query],
+    {
+      enabled: Boolean(query),
+      fallbackError: 'Unable to search articles.',
+    },
+  )
 
-  useEffect(() => {
-    if (!query) {
-      return
-    }
-
-    const controller = new AbortController()
-
-    fetchArticles({ q: query, pageSize: 50, signal: controller.signal })
-      .then((data) => {
-        setResults(data.items)
-        setError(null)
-        setLoadedQuery(query)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return
-        }
-        setError(err instanceof Error ? err.message : 'Unable to search articles.')
-        setLoadedQuery(query)
-      })
-
-    return () => controller.abort()
-  }, [query])
+  const results = resource.data?.items ?? []
+  const loading = resource.loading
+  const error = resource.error
 
   return (
     <div className="site-shell">
@@ -63,62 +49,35 @@ function SearchPage() {
         </div>
 
         {loading ? (
-          <div className="empty-state">
-            <span>⌕</span>
-            <h3>Searching stories...</h3>
-            <p>Looking up articles matching "{query}".</p>
-          </div>
+          <LoadingState
+            title="Searching stories..."
+            message={`Looking up articles matching "${query}".`}
+          />
         ) : error ? (
-          <div className="empty-state">
-            <span>⚠</span>
-            <h3>Search failed</h3>
-            <p>{error}</p>
+          <EmptyState
+            icon="⚠"
+            title="Search failed"
+            message={error}
+          >
             <Link to="/">Back to homepage</Link>
-          </div>
+          </EmptyState>
         ) : query && results.length > 0 ? (
           <div className="article-list">
             {results.map((article) => (
-              <Link
-                to={`/article/${article.slug}`}
-                className="article-card"
-                key={article.id}
-              >
-                <div className={`article-art ${article.theme}`}>
-                  <span>{article.icon}</span>
-                </div>
-
-                <div className="article-content">
-                  <div className="article-meta">
-                    <span className="article-category">
-                      {article.category.name}
-                    </span>
-                    <span>{formatRelativeTime(article.published_at)}</span>
-                  </div>
-
-                  <h3>{article.title}</h3>
-                  <p>{article.excerpt}</p>
-
-                  <div className="article-footer">
-                    <span>{article.source}</span>
-                    <span>{article.read_time}</span>
-                  </div>
-                </div>
-
-                <span className="article-arrow">↗</span>
-              </Link>
+              <ArticleCard article={article} key={article.id} />
             ))}
           </div>
         ) : (
-          <div className="empty-state">
-            <span>⌕</span>
-            <h3>{query ? 'No stories found' : 'Search for something'}</h3>
-            <p>
-              {query
+          <EmptyState
+            title={query ? 'No stories found' : 'Search for something'}
+            message={
+              query
                 ? 'Try a different keyword.'
-                : 'Go back to the homepage to explore security news.'}
-            </p>
+                : 'Go back to the homepage to explore security news.'
+            }
+          >
             <Link to="/">Back to homepage</Link>
-          </div>
+          </EmptyState>
         )}
       </main>
 

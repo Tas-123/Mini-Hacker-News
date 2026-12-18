@@ -1,4 +1,4 @@
-import { ApiError } from './news'
+import { apiRequest } from './client'
 import type {
   AdminArticleItem,
   AdminArticleListResponse,
@@ -9,36 +9,7 @@ import type {
   ArticleStatus,
 } from '../types/api'
 
-async function adminRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  })
-
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`
-    try {
-      const payload = (await response.json()) as { detail?: string }
-      if (payload.detail) {
-        message = payload.detail
-      }
-    } catch {
-      // Keep fallback message when body is not JSON
-    }
-    throw new ApiError(response.status, message)
-  }
-
-  if (response.status === 204) {
-    return undefined as T
-  }
-
-  return (await response.json()) as T
-}
+const ADMIN_CREDENTIALS = { credentials: 'include' as const }
 
 export function fetchAdminArticles(params: {
   page?: number
@@ -66,18 +37,19 @@ export function fetchAdminArticles(params: {
   }
 
   const qs = searchParams.toString()
-  return adminRequest<AdminArticleListResponse>(
+  return apiRequest<AdminArticleListResponse>(
     qs ? `/api/v1/admin/articles?${qs}` : '/api/v1/admin/articles',
-    { method: 'GET', signal: params.signal },
+    { ...ADMIN_CREDENTIALS, signal: params.signal },
   )
 }
 
 export function createAdminArticle(
   payload: AdminArticlePayload,
 ): Promise<AdminArticleItem> {
-  return adminRequest<AdminArticleItem>('/api/v1/admin/articles', {
+  return apiRequest<AdminArticleItem>('/api/v1/admin/articles', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
@@ -85,14 +57,16 @@ export function updateAdminArticle(
   articleId: number,
   payload: Partial<AdminArticlePayload>,
 ): Promise<AdminArticleItem> {
-  return adminRequest<AdminArticleItem>(`/api/v1/admin/articles/${articleId}`, {
+  return apiRequest<AdminArticleItem>(`/api/v1/admin/articles/${articleId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'PATCH',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
 export function deleteAdminArticle(articleId: number): Promise<void> {
-  return adminRequest<void>(`/api/v1/admin/articles/${articleId}`, {
+  return apiRequest<void>(`/api/v1/admin/articles/${articleId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'DELETE',
   })
 }
@@ -100,8 +74,8 @@ export function deleteAdminArticle(articleId: number): Promise<void> {
 export function fetchAdminCategories(
   signal?: AbortSignal,
 ): Promise<AdminCategoryListResponse> {
-  return adminRequest<AdminCategoryListResponse>('/api/v1/admin/categories', {
-    method: 'GET',
+  return apiRequest<AdminCategoryListResponse>('/api/v1/admin/categories', {
+    ...ADMIN_CREDENTIALS,
     signal,
   })
 }
@@ -109,9 +83,10 @@ export function fetchAdminCategories(
 export function createAdminCategory(
   payload: AdminCategoryPayload,
 ): Promise<AdminCategoryItem> {
-  return adminRequest<AdminCategoryItem>('/api/v1/admin/categories', {
+  return apiRequest<AdminCategoryItem>('/api/v1/admin/categories', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
@@ -119,15 +94,16 @@ export function updateAdminCategory(
   categoryId: number,
   payload: Partial<AdminCategoryPayload>,
 ): Promise<AdminCategoryItem> {
-  return adminRequest<AdminCategoryItem>(`/api/v1/admin/categories/${categoryId}`, {
+  return apiRequest<AdminCategoryItem>(`/api/v1/admin/categories/${categoryId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'PATCH',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
 export function deleteAdminCategory(categoryId: number): Promise<void> {
-  return adminRequest<void>(`/api/v1/admin/categories/${categoryId}`, {
+  return apiRequest<void>(`/api/v1/admin/categories/${categoryId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'DELETE',
   })
 }
-

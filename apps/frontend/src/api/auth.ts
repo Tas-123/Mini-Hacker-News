@@ -1,64 +1,29 @@
-import { ApiError } from './news'
+import { apiRequest } from './client'
 import type { AuthResponse, UserPublic } from '../types/api'
 
-async function parseError(response: Response): Promise<never> {
-  let message = `Request failed (${response.status})`
-  try {
-    const payload = (await response.json()) as { detail?: string }
-    if (payload.detail) {
-      message = payload.detail
-    }
-  } catch {
-    // Keep default message when body is not JSON
-  }
-  throw new ApiError(response.status, message)
-}
+const ADMIN_CREDENTIALS = { credentials: 'include' as const }
 
-export async function loginAdmin(
+export function loginAdmin(
   identifier: string,
   password: string,
 ): Promise<AuthResponse> {
-  const response = await fetch('/api/v1/auth/login', {
+  return apiRequest<AuthResponse>('/api/v1/auth/login', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({ identifier, password }),
+    body: { identifier, password },
   })
-
-  if (!response.ok) {
-    await parseError(response)
-  }
-
-  return (await response.json()) as AuthResponse
 }
 
-export async function logoutAdmin(): Promise<void> {
-  const response = await fetch('/api/v1/auth/logout', {
+export function logoutAdmin(): Promise<void> {
+  return apiRequest<void>('/api/v1/auth/logout', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
   })
-
-  if (!response.ok) {
-    await parseError(response)
-  }
 }
 
-export async function fetchCurrentUser(signal?: AbortSignal): Promise<UserPublic> {
-  const response = await fetch('/api/v1/auth/me', {
-    method: 'GET',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
+export function fetchCurrentUser(signal?: AbortSignal): Promise<UserPublic> {
+  return apiRequest<UserPublic>('/api/v1/auth/me', {
+    ...ADMIN_CREDENTIALS,
     signal,
   })
-
-  if (!response.ok) {
-    await parseError(response)
-  }
-
-  return (await response.json()) as UserPublic
 }
-

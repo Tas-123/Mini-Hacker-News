@@ -11,6 +11,9 @@ import { logoutAdmin } from '../api/auth'
 import ArticleForm from '../components/admin/ArticleForm'
 import CategoryManager from '../components/admin/CategoryManager'
 import RssManager from '../components/admin/RssManager'
+import EmptyState from '../components/ui/EmptyState'
+import LoadingState from '../components/ui/LoadingState'
+import Pagination from '../components/ui/Pagination'
 import Footer from '../components/layout/Footer'
 import Header from '../components/layout/Header'
 import type {
@@ -342,17 +345,15 @@ function AdminPage({ user }: AdminPageProps) {
                 </div>
 
                 {loading ? (
-                  <div className="empty-state">
-                    <span>⌕</span>
-                    <h3>Loading articles...</h3>
-                    <p>Fetching editorial inventory.</p>
-                  </div>
+                  <LoadingState
+                    title="Loading articles..."
+                    message="Fetching editorial inventory."
+                  />
                 ) : articles.length === 0 ? (
-                  <div className="empty-state">
-                    <span>⌕</span>
-                    <h3>No articles match your filters</h3>
-                    <p>Adjust filters or create a new article.</p>
-                  </div>
+                  <EmptyState
+                    title="No articles match your filters"
+                    message="Adjust filters or create a new article."
+                  />
                 ) : (
                   <div className="admin-table-wrap">
                     <table className="admin-table">
@@ -442,25 +443,12 @@ function AdminPage({ user }: AdminPageProps) {
                 )}
 
                 {!loading && totalArticles > 0 && (
-                  <div className="pagination">
-                    <span>
-                      Page {page} of {totalPages} ({totalArticles} matching)
-                    </span>
-                    <div>
-                      <button
-                        disabled={page === 1}
-                        onClick={() => setPage((p) => p - 1)}
-                      >
-                        ← Previous
-                      </button>
-                      <button
-                        disabled={page === totalPages}
-                        onClick={() => setPage((p) => p + 1)}
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
+                  <Pagination
+                    page={page}
+                    totalPages={totalPages}
+                    onPageChange={setPage}
+                    summary={`Page ${page} of ${totalPages} (${totalArticles} matching)`}
+                  />
                 )}
               </div>
             )}

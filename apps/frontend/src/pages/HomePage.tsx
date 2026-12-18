@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { fetchArticles, fetchCategories, formatRelativeTime } from '../api/news'
-import { trending } from '../data/articles'
-import type { ArticleListItem, CategoryListItem } from '../types/api'
+import { trending } from '../data/trending'
+import { useApiResource } from '../hooks/useApiResource'
+import ArticleCard from '../components/ui/ArticleCard'
+import EmptyState from '../components/ui/EmptyState'
+import LoadingState from '../components/ui/LoadingState'
+import Pagination from '../components/ui/Pagination'
 import Header from '../components/layout/Header'
 import Footer from '../components/layout/Footer'
 import '../App.css'
@@ -13,17 +17,32 @@ function HomePage() {
   const [activeCategory, setActiveCategory] = useState('All News')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const [categories, setCategories] = useState<CategoryListItem[]>([])
-  const [articles, setArticles] = useState<ArticleListItem[]>([])
-  const [featuredArticle, setFeaturedArticle] = useState<ArticleListItem | null>(null)
-  const [totalArticles, setTotalArticles] = useState(0)
-  const [totalPages, setTotalPages] = useState(1)
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+
+  const categoriesResource = useApiResource(
+    (signal) => fetchCategories(signal),
+    [],
+  )
+  const categories = categoriesResource.data?.items ?? []
 
   const pageSize = 4
-  const requestKey = `${page}:${search.trim()}`
-  const loading = loadedKey !== requestKey
+  const articlesResource = useApiResource(
+    (signal) =>
+      fetchArticles({
+        page,
+        pageSize,
+        q: search.trim() || undefined,
+        signal,
+      }),
+    [page, search.trim()],
+    { fallbackError: 'Unable to load articles.' },
+  )
+
+  const articles = articlesResource.data?.items ?? []
+  const featuredArticle = articlesResource.data?.featured ?? null
+  const totalArticles = articlesResource.data?.total ?? 0
+  const totalPages = articlesResource.data?.total_pages ?? 1
+  const loading = articlesResource.loading
+  const error = articlesResource.error
 
   useEffect(() => {
     if (!hash) {
@@ -35,51 +54,6 @@ function HomePage() {
       target.scrollIntoView({ behavior: 'smooth' })
     }
   }, [hash, key])
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    fetchCategories(controller.signal)
-      .then((data) => {
-        setCategories(data.items)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return
-        }
-        // Keep All News button usable even if categories fail to load
-      })
-
-    return () => controller.abort()
-  }, [])
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    fetchArticles({
-      page,
-      pageSize,
-      q: search.trim() || undefined,
-      signal: controller.signal,
-    })
-      .then((data) => {
-        setArticles(data.items)
-        setTotalArticles(data.total)
-        setTotalPages(data.total_pages)
-        setFeaturedArticle(data.featured)
-        setError(null)
-        setLoadedKey(requestKey)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return
-        }
-        setError(err instanceof Error ? err.message : 'Unable to load articles.')
-        setLoadedKey(requestKey)
-      })
-
-    return () => controller.abort()
-  }, [page, search, requestKey])
 
   function changeCategory(category: string) {
     setActiveCategory(category)
@@ -258,18 +232,18 @@ function HomePage() {
 
               <div className="article-list">
                 {loading && (
-                  <div className="empty-state">
-                    <span>⌕</span>
-                    <h3>Loading stories...</h3>
-                    <p>Fetching the latest cybersecurity coverage.</p>
-                  </div>
+                  <LoadingState
+                    title="Loading stories..."
+                    message="Fetching the latest cybersecurity coverage."
+                  />
                 )}
 
                 {!loading && error && (
-                  <div className="empty-state">
-                    <span>⚠</span>
-                    <h3>Unable to load stories</h3>
-                    <p>{error}</p>
+                  <EmptyState
+                    icon="⚠"
+                    title="Unable to load stories"
+                    message={error}
+                  >
                     <button
                       onClick={() => {
                         changeSearch('')
@@ -278,42 +252,18 @@ function HomePage() {
                     >
                       Retry
                     </button>
-                  </div>
+                  </EmptyState>
                 )}
 
                 {!loading && !error && articles.map((article) => (
-                  <Link
-                    to={`/article/${article.slug}`}
-                    className="article-card"
-                    key={article.id}
-                  >
-                    <div className={`article-art ${article.theme}`}>
-                      <span>{article.icon}</span>
-                    </div>
-
-                    <div className="article-content">
-                      <div className="article-meta">
-                        <span className="article-category">
-                          {article.category.name}
-                        </span>
-                        <span>{formatRelativeTime(article.published_at)}</span>
-                      </div>
-                      <h3>{article.title}</h3>
-                      <p>{article.excerpt}</p>
-                      <div className="article-footer">
-                        <span>{article.source}</span>
-                        <span>{article.read_time}</span>
-                      </div>
-                    </div>
-                    <span className="article-arrow">↗</span>
-                  </Link>
+                  <ArticleCard article={article} key={article.id} />
                 ))}
 
                 {!loading && !error && articles.length === 0 && (
-                  <div className="empty-state">
-                    <span>⌕</span>
-                    <h3>No stories found</h3>
-                    <p>Try another search term or select a different category.</p>
+                  <EmptyState
+                    title="No stories found"
+                    message="Try another search term or select a different category."
+                  >
                     <button
                       onClick={() => {
                         changeSearch('')
@@ -322,30 +272,16 @@ function HomePage() {
                     >
                       Clear filters
                     </button>
-                  </div>
+                  </EmptyState>
                 )}
               </div>
 
               {!loading && !error && totalArticles > 0 && (
-                <div className="pagination">
-                  <span>
-                    Page {page} of {totalPages}
-                  </span>
-                  <div>
-                    <button
-                      disabled={page === 1}
-                      onClick={() => setPage((current) => current - 1)}
-                    >
-                      ← Previous
-                    </button>
-                    <button
-                      disabled={page === totalPages}
-                      onClick={() => setPage((current) => current + 1)}
-                    >
-                      Next →
-                    </button>
-                  </div>
-                </div>
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                />
               )}
             </div>
 

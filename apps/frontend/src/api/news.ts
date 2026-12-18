@@ -1,41 +1,10 @@
+import { apiRequest } from './client'
 import type {
   ArticleDetail,
   ArticleListResponse,
   CategoryDetailResponse,
   CategoryListResponse,
 } from '../types/api'
-
-export class ApiError extends Error {
-  status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.name = 'ApiError'
-    this.status = status
-  }
-}
-
-async function requestJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`
-    try {
-      const payload = (await response.json()) as { detail?: string }
-      if (payload.detail) {
-        message = payload.detail
-      }
-    } catch {
-      // Keep default status message when response body is not JSON
-    }
-    throw new ApiError(response.status, message)
-  }
-
-  return (await response.json()) as T
-}
 
 export function fetchArticles(params: {
   page?: number
@@ -59,9 +28,9 @@ export function fetchArticles(params: {
   }
 
   const query = searchParams.toString()
-  return requestJson<ArticleListResponse>(
+  return apiRequest<ArticleListResponse>(
     query ? `/api/v1/articles?${query}` : '/api/v1/articles',
-    params.signal,
+    { signal: params.signal },
   )
 }
 
@@ -69,23 +38,23 @@ export function fetchArticleBySlug(
   slug: string,
   signal?: AbortSignal,
 ): Promise<ArticleDetail> {
-  return requestJson<ArticleDetail>(
+  return apiRequest<ArticleDetail>(
     `/api/v1/articles/${encodeURIComponent(slug)}`,
-    signal,
+    { signal },
   )
 }
 
 export function fetchCategories(signal?: AbortSignal): Promise<CategoryListResponse> {
-  return requestJson<CategoryListResponse>('/api/v1/categories', signal)
+  return apiRequest<CategoryListResponse>('/api/v1/categories', { signal })
 }
 
 export function fetchCategoryBySlug(
   slug: string,
   signal?: AbortSignal,
 ): Promise<CategoryDetailResponse> {
-  return requestJson<CategoryDetailResponse>(
+  return apiRequest<CategoryDetailResponse>(
     `/api/v1/categories/${encodeURIComponent(slug)}`,
-    signal,
+    { signal },
   )
 }
 
@@ -115,4 +84,3 @@ export function formatRelativeTime(publishedAt: string | null): string {
   const diffDays = Math.floor(diffHours / 24)
   return diffDays === 1 ? '1 day ago' : `${diffDays} days ago`
 }
-

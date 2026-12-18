@@ -1,8 +1,8 @@
 # Mini Hacker News — Project Status
 
 **Last Updated:** 2026-12-17  
-**Current Phase:** Phase 9 — Production Deployment & Release Readiness (**Implemented & Verified, Awaiting Approval**)  
-**Next Milestone:** Phase 10 — TBD (candidate: RSS fetch automation / public RSS output; awaiting owner decision)
+**Current Phase:** Phase 10A — Frontend Foundation Refactoring (**APPROVED / COMPLETE**)  
+**Next Milestone:** Phase 10B — Content Experience fixes (article body rendering, featured dedup, search debounce, SEO meta/OG, error boundary, rate-limit proxy fix; awaiting owner decision)
 
 ---
 
@@ -158,6 +158,49 @@ Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Adm
 - Local deployment is **plain HTTP**; `APP_ENV=production` + HTTPS termination required for `Secure` cookies and production secret enforcement (see `docs/DEPLOYMENT.md`).
 - Backend container has no host port — API is only reachable through nginx (by design).
 - Dev environment unchanged: Vite `5173` → `127.0.0.1:8001` still points at the older backend process (Phase 8 port caveat still applies to the dev workflow only).
+
+### Phase 10A — Frontend Foundation Refactoring — **APPROVED / COMPLETE** (approved 2026-12-17; independent read-only audit found no critical/high issues)
+#### Objectives Completed
+- Dead-code cleanup: removed unused mock data, template assets, and backup file; relocated live `trending` data.
+- `index.html` branding: title `Mini Hacker News` + meta description added.
+- Shared API client (`api/client.ts`) with centralized `ApiError`, JSON parsing, 204/empty-body handling, credentials/signal/header support; all 4 endpoint modules (`news`, `admin`, `auth`, `rss`) migrated — endpoint URLs, payloads, DTOs, `credentials: "include"`, and CSRF behavior unchanged.
+- Shared UI components (`components/ui/`): `ArticleCard`, `EmptyState`, `LoadingState`, `Pagination` — adopted across public pages and admin components.
+- Generic `hooks/useApiResource.ts` (typed generics, AbortController, stale-key protection, reload, `enabled`/`fallbackError`/`onError` options) adopted in `HomePage`, `SearchPage`, `CategoryPage`, `ArticlePage`, `RequireAdmin`.
+
+#### New Files
+- `apps/frontend/src/api/client.ts`
+- `apps/frontend/src/components/ui/ArticleCard.tsx`, `EmptyState.tsx`, `LoadingState.tsx`, `Pagination.tsx`
+- `apps/frontend/src/hooks/useApiResource.ts`
+- `apps/frontend/src/data/trending.ts`
+
+#### Modified Files
+- `apps/frontend/index.html` (title + meta description)
+- `apps/frontend/src/api/{news,admin,auth,rss}.ts` (delegate to `client.ts`; identical endpoints/behavior)
+- `apps/frontend/src/pages/{HomePage,SearchPage,CategoryPage,ArticlePage,AdminPage}.tsx`
+- `apps/frontend/src/components/auth/RequireAdmin.tsx`
+- `apps/frontend/src/components/admin/{CategoryManager,RssManager}.tsx` (EmptyState/Pagination adoption only)
+
+#### Removed Files (verified unused via repo-wide reference search)
+- `src/data/articles.ts` — `articles`/`categories` exports had zero importers; only `trending` was used (moved to `data/trending.ts`).
+- `src/assets/{react.svg,vite.svg,hero.png}` — Vite template leftovers, zero references.
+- `public/icons.svg` — zero references in `src/` or `index.html` (only `/favicon.svg` is referenced).
+- `src/pages/HomePage.tsx.bak` — git-ignored obsolete backup.
+
+#### Architecture Decisions
+- `useApiResource` was **not** adopted in `AdminPage`/`RssManager`: their fetches are mutation-driven (`await loadArticles()`/`loadCategories()` after create/update/delete) and need awaitable imperative reloads plus a `categoriesLoaded` flag — a different pattern. They received only presentational component adoption.
+- 404 handling preserved via hook `onError` returning `true` for `ApiError.status === 404`, keeping the "not found" UI branches identical.
+- Pagination extracted (3 genuine duplicates: Home, Admin articles, RSS review queue) as a controlled presentational component; per-page summary text kept via `summary` prop.
+
+#### Verification Evidence (Phase 10A)
+- **Frontend build:** `npm run build` (`tsc -b && vite build`) — passed, 48 modules, 0 TS errors.
+- **Frontend lint:** `npm run lint` (`oxlint`) — clean, 0 warnings/errors.
+- **Frontend tests:** none exist (no test framework installed; none added per phase rules).
+- **Backend regression:** `python -m unittest discover -s tests -v` (from `apps/backend`, `.venv`) — **22/22 passed**.
+- **Browser verification:** temporary Vite dev instance on `5173` with `/api` proxy temporarily pointed at `http://localhost:8080` (running Phase 9 stack — backend unchanged, so API behavior identical). Verified: homepage renders hero/cards/pagination/sidebar; article detail by slug; search `?q=phishing` → 1 result; `/category/vulnerabilities` lists articles; unknown article slug → "Article not found"; `/admin/login` renders credentials form. `vite.config.ts` restored to `→ 127.0.0.1:8001` afterwards; dev server stopped; `:8080` stack untouched. **Not verified in-browser:** admin dashboard post-login (no credentials used), mobile viewport screenshots, RSS admin tab interactions.
+
+#### Known Limitations / Deferred
+- Admin dashboard/RSS tab browser re-verification deferred (requires admin credentials); code paths unchanged except presentational components.
+- All Phase 10B+ items remain out of scope: article body rendering, featured dedup, search debounce, SEO/OG/sitemap, error boundary, nginx proxy headers, rate-limiter IP fix, RSS scheduling, etc.
 
 ---
 

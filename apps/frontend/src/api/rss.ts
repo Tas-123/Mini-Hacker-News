@@ -1,4 +1,4 @@
-import { ApiError } from './news'
+import { apiRequest } from './client'
 import type {
   RSSConvertResponse,
   RSSFetchAllResponse,
@@ -9,48 +9,20 @@ import type {
   RSSSourcePayload,
 } from '../types/api'
 
-async function rssRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  })
-
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`
-    try {
-      const payload = (await response.json()) as { detail?: string }
-      if (payload.detail) {
-        message = payload.detail
-      }
-    } catch {
-      // Keep fallback message
-    }
-    throw new ApiError(response.status, message)
-  }
-
-  if (response.status === 204) {
-    return undefined as T
-  }
-
-  return (await response.json()) as T
-}
+const ADMIN_CREDENTIALS = { credentials: 'include' as const }
 
 export function fetchRssSources(signal?: AbortSignal): Promise<RSSSourceListResponse> {
-  return rssRequest<RSSSourceListResponse>('/api/v1/admin/rss-sources', {
-    method: 'GET',
+  return apiRequest<RSSSourceListResponse>('/api/v1/admin/rss-sources', {
+    ...ADMIN_CREDENTIALS,
     signal,
   })
 }
 
 export function createRssSource(payload: RSSSourcePayload): Promise<RSSSourceItem> {
-  return rssRequest<RSSSourceItem>('/api/v1/admin/rss-sources', {
+  return apiRequest<RSSSourceItem>('/api/v1/admin/rss-sources', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
@@ -58,26 +30,30 @@ export function updateRssSource(
   sourceId: number,
   payload: Partial<RSSSourcePayload>,
 ): Promise<RSSSourceItem> {
-  return rssRequest<RSSSourceItem>(`/api/v1/admin/rss-sources/${sourceId}`, {
+  return apiRequest<RSSSourceItem>(`/api/v1/admin/rss-sources/${sourceId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'PATCH',
-    body: JSON.stringify(payload),
+    body: payload,
   })
 }
 
 export function deleteRssSource(sourceId: number): Promise<void> {
-  return rssRequest<void>(`/api/v1/admin/rss-sources/${sourceId}`, {
+  return apiRequest<void>(`/api/v1/admin/rss-sources/${sourceId}`, {
+    ...ADMIN_CREDENTIALS,
     method: 'DELETE',
   })
 }
 
 export function fetchSingleRssSource(sourceId: number): Promise<RSSFetchResult> {
-  return rssRequest<RSSFetchResult>(`/api/v1/admin/rss-sources/${sourceId}/fetch`, {
+  return apiRequest<RSSFetchResult>(`/api/v1/admin/rss-sources/${sourceId}/fetch`, {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
   })
 }
 
 export function fetchAllRssSources(): Promise<RSSFetchAllResponse> {
-  return rssRequest<RSSFetchAllResponse>('/api/v1/admin/rss-sources/fetch-all', {
+  return apiRequest<RSSFetchAllResponse>('/api/v1/admin/rss-sources/fetch-all', {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
   })
 }
@@ -104,9 +80,9 @@ export function fetchRssItems(params: {
   }
 
   const query = qs.toString()
-  return rssRequest<RSSItemListResponse>(
+  return apiRequest<RSSItemListResponse>(
     query ? `/api/v1/admin/rss-items?${query}` : '/api/v1/admin/rss-items',
-    { method: 'GET', signal: params.signal },
+    { ...ADMIN_CREDENTIALS, signal: params.signal },
   )
 }
 
@@ -114,9 +90,9 @@ export function convertRssItemToDraft(
   itemId: number,
   categoryId?: number,
 ): Promise<RSSConvertResponse> {
-  return rssRequest<RSSConvertResponse>(`/api/v1/admin/rss-items/${itemId}/convert`, {
+  return apiRequest<RSSConvertResponse>(`/api/v1/admin/rss-items/${itemId}/convert`, {
+    ...ADMIN_CREDENTIALS,
     method: 'POST',
-    body: JSON.stringify(categoryId !== undefined ? { category_id: categoryId } : {}),
+    body: categoryId !== undefined ? { category_id: categoryId } : {},
   })
 }
-

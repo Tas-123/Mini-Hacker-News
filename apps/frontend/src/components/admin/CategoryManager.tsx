@@ -4,6 +4,7 @@ import {
   deleteAdminCategory,
   updateAdminCategory,
 } from '../../api/admin'
+import EmptyState from '../ui/EmptyState'
 import type { AdminCategoryItem } from '../../types/api'
 
 type CategoryManagerProps = {
@@ -135,11 +136,10 @@ function CategoryManager({ categories, onRefresh }: CategoryManagerProps) {
       <div className="admin-panel">
         <h2>Categories ({categories.length})</h2>
         {categories.length === 0 ? (
-          <div className="empty-state">
-            <span>⌕</span>
-            <h3>No categories yet</h3>
-            <p>Create your first category above.</p>
-          </div>
+          <EmptyState
+            title="No categories yet"
+            message="Create your first category above."
+          />
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table">
