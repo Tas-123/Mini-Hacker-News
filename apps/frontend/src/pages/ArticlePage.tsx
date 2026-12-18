@@ -2,8 +2,10 @@ import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { fetchArticleBySlug, formatRelativeTime } from '../api/news'
 import { useApiResource } from '../hooks/useApiResource'
+import { useSeoMeta } from '../hooks/useSeoMeta'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingState from '../components/ui/LoadingState'
+import MarkdownContent from '../components/ui/MarkdownContent'
 import type { ArticleDetail } from '../types/api'
 import Header from '../components/layout/Header'
 import Footer from '../components/layout/Footer'
@@ -26,6 +28,16 @@ function ArticlePage() {
   const article = resource.data
   const loading = resource.loading
   const error = resource.error
+
+  useSeoMeta({
+    title: article?.title ?? null,
+    description: article?.excerpt ?? null,
+    url:
+      article && slug
+        ? `${window.location.origin}/article/${slug}`
+        : null,
+    type: 'article',
+  })
 
   if (loading) {
     return (
@@ -100,7 +112,11 @@ function ArticlePage() {
             </div>
 
             <h1>{article.title}</h1>
-            <p>{article.content || article.excerpt}</p>
+            {article.content ? (
+              <MarkdownContent content={article.content} />
+            ) : (
+              <p>{article.excerpt}</p>
+            )}
 
             <div className="article-footer">
               <span>{article.author}</span>

@@ -18,11 +18,7 @@ def _extract_origin(url_value: str) -> str | None:
     return f"{parsed.scheme}://{parsed.netloc}".lower()
 
 
-def verify_csrf_origin(request: Request) -> None:
-    """Validate Origin/Referer on cookie-authenticated state-changing requests."""
-    if not request.cookies.get(settings.AUTH_COOKIE_NAME):
-        return
-
+def _enforce_trusted_origin(request: Request) -> None:
     allowed = {origin.lower() for origin in settings.cors_origins_list}
     origin = request.headers.get("origin")
     if origin:
@@ -42,6 +38,18 @@ def verify_csrf_origin(request: Request) -> None:
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Missing or untrusted request origin",
     )
+
+
+def verify_csrf_origin(request: Request) -> None:
+    """Validate Origin/Referer on cookie-authenticated state-changing requests."""
+    if not request.cookies.get(settings.AUTH_COOKIE_NAME):
+        return
+    _enforce_trusted_origin(request)
+
+
+def verify_request_origin(request: Request) -> None:
+    """Validate Origin/Referer unconditionally (used for login CSRF protection)."""
+    _enforce_trusted_origin(request)
 
 
 def _extract_token(request: Request) -> str | None:

@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,8 +60,19 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        """Return parsed, non-empty CORS origin URLs."""
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        """Return parsed, non-empty CORS origin URLs.
+
+        Loopback origins are dropped in production so local-dev origins can
+        never be combined with a production deployment.
+        """
+        origins = [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        if self.APP_ENV.strip().lower() == "production":
+            origins = [
+                origin
+                for origin in origins
+                if urlparse(origin).hostname not in {"localhost", "127.0.0.1", "::1"}
+            ]
+        return origins
 
 
 settings = Settings()

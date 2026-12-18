@@ -16,6 +16,7 @@ function HomePage() {
   const { hash, key } = useLocation()
   const [activeCategory, setActiveCategory] = useState('All News')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(1)
 
   const categoriesResource = useApiResource(
@@ -30,19 +31,30 @@ function HomePage() {
       fetchArticles({
         page,
         pageSize,
-        q: search.trim() || undefined,
+        q: debouncedSearch.trim() || undefined,
         signal,
       }),
-    [page, search.trim()],
+    [page, debouncedSearch.trim()],
     { fallbackError: 'Unable to load articles.' },
   )
 
   const articles = articlesResource.data?.items ?? []
   const featuredArticle = articlesResource.data?.featured ?? null
+  const showFeaturedArticle =
+    page === 1 && activeCategory === 'All News' && !search
+  const visibleArticles =
+    showFeaturedArticle && featuredArticle
+      ? articles.filter((article) => article.id !== featuredArticle.id)
+      : articles
   const totalArticles = articlesResource.data?.total ?? 0
   const totalPages = articlesResource.data?.total_pages ?? 1
   const loading = articlesResource.loading
   const error = articlesResource.error
+
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedSearch(search), 350)
+    return () => clearTimeout(handle)
+  }, [search])
 
   useEffect(() => {
     if (!hash) {
@@ -196,7 +208,7 @@ function HomePage() {
                 </label>
               </div>
 
-              {page === 1 && activeCategory === 'All News' && !search && featuredArticle && (
+              {showFeaturedArticle && featuredArticle && (
                 <Link
                   to={`/article/${featuredArticle.slug}`}
                   className="featured-article"
@@ -255,7 +267,7 @@ function HomePage() {
                   </EmptyState>
                 )}
 
-                {!loading && !error && articles.map((article) => (
+                {!loading && !error && visibleArticles.map((article) => (
                   <ArticleCard article={article} key={article.id} />
                 ))}
 

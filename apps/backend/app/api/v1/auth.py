@@ -1,8 +1,15 @@
+import ipaddress
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_admin, verify_csrf_origin
+from app.api.deps import (
+    get_current_user,
+    require_admin,
+    verify_csrf_origin,
+    verify_request_origin,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
@@ -17,10 +24,35 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _client_key(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """Resolve the rate-limit client key.
+
+    Behind Nginx every request arrives from the proxy container IP, so the
+    real client IP is read from the X-Real-IP header — but only when the
+    direct peer is a non-loopback private address (the Compose nginx hop).
+    Loopback (local dev) and public peers cannot smuggle a forged header.
+    """
+    peer = request.client.host if request.client else None
+    if peer:
+        try:
+            peer_ip = ipaddress.ip_address(peer)
+            if not peer_ip.is_loopback and peer_ip.is_private:
+                real_ip = request.headers.get("x-real-ip")
+                if real_ip:
+                    try:
+                        ipaddress.ip_address(real_ip.strip())
+                        return real_ip.strip()
+                    except ValueError:
+                        pass
+        except ValueError:
+            pass
+    return peer or "unknown"
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(verify_request_origin)],
+)
 def login(
     payload: LoginRequest,
     request: Request,

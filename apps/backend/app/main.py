@@ -10,17 +10,29 @@ from app.api.v1.categories import router as categories_router
 from app.api.v1.health import router as health_router
 from app.core.config import settings
 
+def api_docs_kwargs() -> dict[str, str | None]:
+    """Expose interactive API docs only outside production."""
+    if settings.APP_ENV.strip().lower() == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {
+        "docs_url": "/docs",
+        "redoc_url": "/redoc",
+        "openapi_url": "/openapi.json",
+    }
+
+
 app = FastAPI(
     title="Mini Hacker News API",
     version="0.1.0",
+    **api_docs_kwargs(),
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Content-Type", "Authorization"],
 )
 
 app.include_router(health_router, prefix=settings.API_V1_PREFIX)

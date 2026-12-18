@@ -21,12 +21,23 @@ def call_asgi(
     body: dict | None = None,
     headers: list[tuple[bytes, bytes]] | None = None,
     client_host: str = "127.0.0.1",
+    suppress_origin: bool = False,
 ) -> tuple[int, dict, list[tuple[str, str]]]:
     """Invoke the FastAPI ASGI app in-process and return (status, json, headers)."""
     raw_body = json.dumps(body).encode("utf-8") if body is not None else b""
     req_headers: list[tuple[bytes, bytes]] = [(b"host", b"testserver")]
     if body is not None:
         req_headers.append((b"content-type", b"application/json"))
+    # Login now requires a trusted Origin; send one by default for login calls
+    # unless the caller supplies its own or explicitly suppresses it.
+    has_origin = bool(headers) and any(k.lower() == b"origin" for k, _ in headers)
+    if (
+        method == "POST"
+        and path == "/api/v1/auth/login"
+        and not suppress_origin
+        and not has_origin
+    ):
+        req_headers.append((b"origin", b"http://localhost:5173"))
     if headers:
         req_headers.extend(headers)
 
@@ -297,6 +308,149 @@ class AuthAPITestCase(unittest.TestCase):
         self.assertEqual(ok_status, 200)
         cleared = [v for k, v in ok_headers if k == "set-cookie" and settings.AUTH_COOKIE_NAME in v]
         self.assertTrue(any("Max-Age=0" in c and "Path=/api" in c for c in cleared))
+
+
+class LoginCSRFAndProxyTestCase(unittest.TestCase):
+    """Phase 10C: login origin enforcement, trusted-proxy IP keying, docs/CORS gating."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        cls.TestingSessionLocal = sessionmaker(
+            autocommit=False, autoflush=False, bind=cls.engine
+        )
+        Base.metadata.create_all(bind=cls.engine)
+
+        def override_get_db():
+            db = cls.TestingSessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        db = cls.TestingSessionLocal()
+        try:
+            db.add(
+                User(
+                    email="csrf@example.com",
+                    username="csrfuser",
+                    hashed_password=hash_password("CsrfPass123!"),
+                    role="admin",
+                    is_active=True,
+                )
+            )
+            db.commit()
+        finally:
+            db.close()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=cls.engine)
+        cls.engine.dispose()
+
+    def setUp(self) -> None:
+        for key in ("127.0.0.1", "10.0.0.5", "203.0.113.7", "198.51.100.9"):
+            login_rate_limiter.reset(key)
+
+    def _login(self, **kwargs):
+        return call_asgi(
+            "POST",
+            "/api/v1/auth/login",
+            {"identifier": "csrf@example.com", "password": "CsrfPass123!"},
+            **kwargs,
+        )
+
+    def test_login_missing_origin_rejected(self) -> None:
+        status, data, _ = self._login(suppress_origin=True)
+        self.assertEqual(status, 403)
+        self.assertIn("origin", data["detail"].lower())
+
+    def test_login_untrusted_origin_rejected(self) -> None:
+        status, _, _ = self._login(
+            headers=[(b"origin", b"https://evil.example")]
+        )
+        self.assertEqual(status, 403)
+
+    def test_login_trusted_origin_allowed(self) -> None:
+        status, _, _ = self._login()
+        self.assertEqual(status, 200)
+
+    def test_forwarded_ip_used_only_from_private_peer(self) -> None:
+        # Private (nginx-like) peer + X-Real-IP -> keyed on forwarded IP
+        for _ in range(5):
+            s, _, _ = call_asgi(
+                "POST",
+                "/api/v1/auth/login",
+                {"identifier": "csrf@example.com", "password": "bad"},
+                client_host="10.0.0.5",
+                headers=[(b"x-real-ip", b"203.0.113.7"), (b"origin", b"http://localhost:5173")],
+            )
+            self.assertEqual(s, 401)
+        blocked, blocked_data, _ = call_asgi(
+            "POST",
+            "/api/v1/auth/login",
+            {"identifier": "csrf@example.com", "password": "bad"},
+            client_host="10.0.0.5",
+            headers=[(b"x-real-ip", b"203.0.113.7"), (b"origin", b"http://localhost:5173")],
+        )
+        self.assertEqual(blocked, 429)
+        # Different forwarded IP from same peer is NOT limited
+        other, _, _ = call_asgi(
+            "POST",
+            "/api/v1/auth/login",
+            {"identifier": "csrf@example.com", "password": "bad"},
+            client_host="10.0.0.5",
+            headers=[(b"x-real-ip", b"198.51.100.9"), (b"origin", b"http://localhost:5173")],
+        )
+        self.assertEqual(other, 401)
+
+    def test_loopback_peer_cannot_spoof_forwarded_ip(self) -> None:
+        # Direct/dev request: X-Real-IP must be ignored, keyed on 127.0.0.1
+        for _ in range(5):
+            s, _, _ = call_asgi(
+                "POST",
+                "/api/v1/auth/login",
+                {"identifier": "csrf@example.com", "password": "bad"},
+                client_host="127.0.0.1",
+                headers=[(b"x-real-ip", b"203.0.113.7"), (b"origin", b"http://localhost:5173")],
+            )
+            self.assertEqual(s, 401)
+        blocked, _, _ = call_asgi(
+            "POST",
+            "/api/v1/auth/login",
+            {"identifier": "csrf@example.com", "password": "bad"},
+            client_host="127.0.0.1",
+            headers=[(b"x-real-ip", b"198.51.100.9"), (b"origin", b"http://localhost:5173")],
+        )
+        self.assertEqual(blocked, 429)
+
+    def test_api_docs_disabled_in_production(self) -> None:
+        from app.main import api_docs_kwargs
+
+        original_env = settings.APP_ENV
+        try:
+            object.__setattr__(settings, "APP_ENV", "production")
+            kwargs = api_docs_kwargs()
+            self.assertIsNone(kwargs["docs_url"])
+            self.assertIsNone(kwargs["openapi_url"])
+        finally:
+            object.__setattr__(settings, "APP_ENV", original_env)
+        self.assertEqual(api_docs_kwargs()["docs_url"], "/docs")
+
+    def test_production_cors_drops_loopback_origins(self) -> None:
+        prod = Settings(
+            APP_ENV="production",
+            DATABASE_URL="sqlite:///:memory:",
+            SECRET_KEY="a" * 40,
+            CORS_ORIGINS="https://example.com,http://localhost:5173,http://127.0.0.1:8080",
+        )
+        self.assertEqual(prod.cors_origins_list, ["https://example.com"])
 
 
 if __name__ == "__main__":

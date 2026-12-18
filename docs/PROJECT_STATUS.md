@@ -1,8 +1,8 @@
 # Mini Hacker News — Project Status
 
-**Last Updated:** 2026-12-17  
-**Current Phase:** Phase 10A — Frontend Foundation Refactoring (**APPROVED / COMPLETE**)  
-**Next Milestone:** Phase 10B — Content Experience fixes (article body rendering, featured dedup, search debounce, SEO meta/OG, error boundary, rate-limit proxy fix; awaiting owner decision)
+**Last Updated:** 2026-12-18  
+**Current Phase:** Phase 10C — Security Hardening (**APPROVED** — implementation + independent audit complete)  
+**Next Milestone:** Phase 10D — TBD (awaiting owner decision)
 
 ---
 
@@ -201,6 +201,95 @@ Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Adm
 #### Known Limitations / Deferred
 - Admin dashboard/RSS tab browser re-verification deferred (requires admin credentials); code paths unchanged except presentational components.
 - All Phase 10B+ items remain out of scope: article body rendering, featured dedup, search debounce, SEO/OG/sitemap, error boundary, nginx proxy headers, rate-limiter IP fix, RSS scheduling, etc.
+
+### Phase 10B — Content Experience & SEO Improvements — **IMPLEMENTED & VERIFIED, AWAITING APPROVAL**
+#### Objectives Completed
+- **WP-A Article rendering:** safe Markdown rendering on the public article page via `react-markdown` (no raw-HTML plugin, default URL sanitization); plain-text/excerpt fallback preserved; scoped `.article-body` styles added; admin content textarea now documents Markdown support.
+- **WP-B Featured dedup:** homepage filters the featured article from the "Recent stories" list by article `id`, only when the featured section is actually displayed (page 1, All News, no search) — featured article can never be hidden from search/category contexts.
+- **WP-C Search debounce:** homepage search input updates instantly; API request fires 350 ms after the last keystroke via `debouncedSearch` state feeding `useApiResource`; stale responses still cancelled by AbortController + key check.
+- **WP-D SEO:** new `useSeoMeta` hook sets document title, meta description, Open Graph (title/description/type/url), Twitter card, and canonical URL from real article data; resets to site defaults on unmount/route change; `public/robots.txt` added (`Allow: /`).
+- **WP-E Error Boundary:** class-based `components/error/ErrorBoundary.tsx` wraps `Routes` (keyed by `location.pathname` so navigation resets it); friendly branded fallback with "Try again" + "Back to homepage"; errors logged via `console.error` only.
+
+#### New Files
+- `apps/frontend/src/components/ui/MarkdownContent.tsx`
+- `apps/frontend/src/components/error/ErrorBoundary.tsx`
+- `apps/frontend/src/hooks/useSeoMeta.ts`
+- `apps/frontend/public/robots.txt`
+
+#### Modified Files
+- `apps/frontend/src/pages/ArticlePage.tsx` (Markdown body + SEO hook)
+- `apps/frontend/src/pages/HomePage.tsx` (featured dedup + search debounce)
+- `apps/frontend/src/components/admin/ArticleForm.tsx` (Markdown helper note)
+- `apps/frontend/src/App.tsx` (ErrorBoundary wiring)
+- `apps/frontend/src/App.css` (scoped `.article-body` styles only)
+- `apps/frontend/package.json`, `package-lock.json` (react-markdown dependency)
+
+#### Removed Files
+- None.
+
+#### Dependencies Added
+- `react-markdown@10.1.0` — established, React-19-compatible Markdown renderer; chosen over a custom parser for safety (no `dangerouslySetInnerHTML`, raw HTML escaped by default, `javascript:` URLs stripped by built-in `urlTransform`). No plugins added (GFM tables etc. not required).
+
+#### Security Decisions
+- Raw HTML in article content is escaped, never executed (verified: injected `<script>` produced no DOM script element).
+- `javascript:` links render with emptied `href` (verified live).
+- External `http(s)` links get `target="_blank" rel="noopener noreferrer"`; relative links render normally.
+- ErrorBoundary exposes no stack traces; logs only to `console.error`.
+
+#### Verification Evidence (Phase 10B)
+- **Frontend build:** `npm run build` (`tsc -b && vite build`) — passed, 0 TS errors.
+- **Frontend lint:** `npm run lint` (`oxlint`) — clean.
+- **Backend regression:** `python -m unittest discover -s tests` — **22/22 passed**.
+- **Browser verification** (temporary Vite `:5173`, `/api` proxy temporarily → `localhost:8080`; restored afterwards; `:8080` stack untouched):
+  - Markdown rendering verified via temporary `/dev-test` route (removed after): h1/h2/ul/ol/blockquote/pre/hr/inline+block code render; 4 paragraphs separated; external link `target=_blank rel="noopener noreferrer"`; `javascript:` href emptied; `<script>` not executed.
+  - ErrorBoundary verified via temporary throw route (removed after): fallback "Something went wrong" rendered; "Back to homepage" recovered to `/`; normal routes unaffected.
+  - SEO verified live: article page sets title `"<article> — Mini Hacker News"`, meta description from excerpt, `og:type=article`, `og:url`, Twitter card, canonical; navigating home resets title and removes OG/canonical; 404 article shows "Article not found" with default metadata.
+  - Search debounce verified with fetch instrumentation: 3 keystrokes 120 ms apart produced exactly **1** API call (`q=malware+analysis`); earlier `q=ph`→`q=phishing` sequence confirmed per-change debounce.
+  - Homepage, admin login form re-verified rendering.
+- **Not verified:** featured-article dedup in-browser (no article currently has `is_featured` — verified by code inspection only); mobile viewport screenshots; admin dashboard post-login; real Markdown content in DB (all current articles have `content=null`, excerpt path exercised instead).
+
+#### Known Limitations / Deferred
+- **SPA SEO caveat:** dynamic metadata updates the DOM for browsers, but crawlers/social previews that don't execute JavaScript won't see per-article tags — full SEO requires prerendering or SSR (future phase). `sitemap.xml` intentionally not added: a complete sitemap needs a backend endpoint listing article URLs.
+- Featured dedup is frontend-only; if a featured article sits on page 2+, it still appears in that page's list (by design — dedup only applies where the featured section renders).
+- Out-of-scope items unchanged: nginx proxy headers, rate-limiter IP fix, RSS scheduling, newsletter, SSR, etc.
+
+### Phase 10C — Security Hardening — **APPROVED**
+
+**Status:** Implementation complete; independent security audit decision **APPROVE WITH MINOR NOTES** (no Critical/High findings; one Low topology-trust residual documented). All approved audit findings resolved.
+
+#### Findings Resolved (from read-only audit)
+- **High — rate limiter shared-IP bug:** `_client_key` in `auth.py` now trusts `X-Real-IP` only when the direct peer is a non-loopback private address (the Compose nginx hop); loopback/dev and public peers cannot spoof it. Per-client rate limiting now works behind Nginx.
+- **Medium — no edge rate limit:** nginx `limit_req_zone` (5 r/m, burst 3, `nodelay`, 429) applied via exact-match `location = /api/v1/auth/login` only — other API traffic unaffected.
+- **Medium — public API docs:** `/docs`, `/redoc`, `/openapi.json` disabled when `APP_ENV=production` via `api_docs_kwargs()`; unchanged in development.
+- **Low — login CSRF:** new `verify_request_origin` dependency (shared `_enforce_trusted_origin` logic) applied unconditionally to `/auth/login`; missing/untrusted Origin → 403.
+- **Low — CORS breadth:** methods restricted to `GET/POST/PATCH/DELETE/OPTIONS`, headers to `Accept/Content-Type/Authorization`; `cors_origins_list` drops loopback origins when `APP_ENV=production`.
+- **Low — nginx hygiene:** `server_tokens off`, explicit `client_max_body_size 1m`. `proxy_read_timeout` left at 60s (no evidence fetch-all exceeds it).
+
+#### Files Changed
+- `apps/backend/app/api/v1/auth.py` (`_client_key` trusted-proxy logic; login CSRF dep)
+- `apps/backend/app/api/deps.py` (`_enforce_trusted_origin` + `verify_request_origin`)
+- `apps/backend/app/main.py` (`api_docs_kwargs`, tightened CORS)
+- `apps/backend/app/core/config.py` (production loopback-origin filter)
+- `apps/backend/tests/test_auth_api.py` (`call_asgi` auto-Origin for login + `LoginCSRFAndProxyTestCase`, 7 new tests)
+- `apps/frontend/nginx.conf` (limit_req zone/location, server_tokens, body size)
+
+#### Verification Evidence (Phase 10C)
+- **Backend tests:** `python -m unittest discover -s tests` — **29/29 passed** (22 baseline + 7 new: login missing/bad/trusted Origin, forwarded-IP keying from private peer, loopback spoof rejection, docs gating, prod CORS filter).
+- **Frontend:** `npm run build` + `npm run lint` clean; frontend image rebuilt (tsc+vite inside Docker passed).
+- **Docker:** `docker compose config` valid; backend+frontend images rebuilt; `docker compose up -d` — all services healthy; postgres container **not** recreated (volume/data untouched).
+- **Live checks via `http://localhost:8080`:** `/api/v1/health` → ok; homepage/article 200; login without Origin → **403**; bad Origin → **403**; trusted Origin + bad creds → **401** (CSRF pass, auth fail as expected); repeated logins → **429** after burst (nginx edge limit confirmed); `/docs`/`/openapi.json` not exposed via nginx (SPA fallback; API docs paths return 404 through `/api/` proxy — and are disabled entirely under `APP_ENV=production`).
+- **Data preservation:** counts identical before/after — users=1, categories=6, articles=10, rss_sources=1, rss_items=50.
+
+#### Remaining Limitations
+- Rate limiter remains **in-memory per process** — resets on restart/redeploy; distributed limiting deferred (documented).
+- Trusted-proxy trust relies on the documented Compose network topology (private non-loopback peer = nginx); backend port must stay unpublished — documented in `_client_key` docstring and `docs/DEPLOYMENT.md`.
+- Login now requires a trusted Origin/Referer — non-browser API clients must send one.
+- No frontend automated test suite (documented limitation).
+- Uvicorn `--proxy-headers` intentionally not enabled (backend reads `X-Real-IP` directly; avoids double proxy-header semantics).
+
+#### Next Steps
+- Phase 10B and Phase 10C changes (plus README) remain uncommitted pending owner review; commit/push awaits explicit approval.
+- Phase 10D scope TBD — candidate items from prior phases: sitemap endpoint, SSR/prerendering for SEO, RSS scheduling, persistent rate limiting.
 
 ---
 

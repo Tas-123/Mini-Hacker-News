@@ -145,7 +145,13 @@ The `postgres_data` named volume persists across `docker compose down` (without 
 ## HTTP vs HTTPS
 
 - **Local deployment is plain HTTP.** With `APP_ENV=development`, the auth cookie is `Secure=false`, so login works on `http://localhost:8080`.
-- **Future HTTPS/VPS:** set `APP_ENV=production` (enforces a strong `SECRET_KEY`, enables `Secure` cookies), terminate TLS at a reverse proxy/load balancer, and set `CORS_ORIGINS` to the real `https://` origin. Nginx config can then add `listen 443 ssl` + certificate paths, or TLS can be terminated upstream.
+- **Future HTTPS/VPS:** set `APP_ENV=production` (enforces a strong `SECRET_KEY`, enables `Secure` cookies, disables `/docs`+`/openapi.json`, and drops loopback CORS origins), terminate TLS at a reverse proxy/load balancer, and set `CORS_ORIGINS` to the real `https://` origin. Nginx config can then add `listen 443 ssl` + certificate paths, or TLS can be terminated upstream.
+
+### Security notes (Phase 10C)
+
+- Nginx rate-limits `POST /api/v1/auth/login` to 5 req/min per client IP (burst 3) → HTTP 429.
+- `/auth/login` requires a trusted `Origin`/`Referer` header (non-browser clients must send one).
+- The backend trusts `X-Real-IP` for rate-limit keys only from the private nginx hop; do not expose the backend port directly without revisiting `app/api/v1/auth.py::_client_key`.
 
 ---
 

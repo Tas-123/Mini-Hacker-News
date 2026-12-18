@@ -245,9 +245,12 @@ function ArticleForm({
           rows={6}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder="Full article body (optional)"
+          placeholder="Full article body (optional) — Markdown supported: **bold**, *italic*, # headings, - lists, [links](https://…), `code`, > quotes, ---"
           disabled={saving}
         />
+        <small className="admin-muted">
+          Markdown formatting is supported and rendered on the public article page.
+        </small>
       </label>
 
       <label className="admin-checkbox">

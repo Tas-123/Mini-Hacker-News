@@ -1,5 +1,4 @@
-
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 
 import HomePage from './pages/HomePage'
 import ArticlePage from './pages/ArticlePage'
@@ -9,10 +8,13 @@ import AdminLoginPage from './pages/AdminLoginPage'
 import AdminPage from './pages/AdminPage'
 import NotFoundPage from './pages/NotFoundPage'
 import RequireAdmin from './components/auth/RequireAdmin'
+import ErrorBoundary from './components/error/ErrorBoundary'
 
-function App() {
+function RoutedApp() {
+  const { pathname } = useLocation()
+
   return (
-    <BrowserRouter>
+    <ErrorBoundary key={pathname}>
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/article/:slug" element={<ArticlePage />} />
@@ -29,6 +31,14 @@ function App() {
         />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+    </ErrorBoundary>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <RoutedApp />
     </BrowserRouter>
   )
 }
