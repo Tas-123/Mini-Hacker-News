@@ -127,7 +127,7 @@ apps/backend/
 │   ├── services/      # rss_fetcher.py (feed parsing + ingestion logic)
 │   └── main.py        # FastAPI app factory
 ├── alembic/ + alembic.ini   # migrations
-├── tests/             # unittest suite (22 tests)
+├── tests/             # unittest suite (32 tests)
 └── requirements.txt
 ```
 
@@ -171,14 +171,15 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-> Note: `vite.config.ts` proxies `/api` to `127.0.0.1:8001`. If you use the Docker stack
-> instead, either run a local backend on `8001` or temporarily point the proxy at
-> `http://localhost:8080` (nginx also serves `/api`).
+> Note: `vite.config.ts` proxies `/api` to `VITE_API_PROXY_TARGET` (default
+> `http://127.0.0.1:8001`, a locally-run uvicorn backend). To develop against the
+> Docker Compose stack instead, create `apps/frontend/.env` with
+> `VITE_API_PROXY_TARGET=http://localhost:8080` (see `apps/frontend/.env.example`).
 
 ### Tests, build & lint
 
 ```powershell
-# Backend tests (22 tests)
+# Backend tests (32 tests)
 cd apps\backend
 ..\..\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
@@ -190,6 +191,14 @@ npm run lint       # oxlint
 
 There is currently no automated frontend test framework; verification is build + lint +
 manual/browser checks.
+
+## DevSecOps & CI
+
+A GitHub Actions workflow (`.github/workflows/ci-security.yml`) runs on every push to
+`main` and every PR: backend unittest suite, frontend lint + production build,
+`pip-audit` and `npm audit` dependency scans, and a Gitleaks secret scan — all with
+minimal permissions and SHA-pinned actions. Details, local results, and how to
+investigate failures: [`docs/DEVSECOPS_IMPLEMENTATION.md`](docs/DEVSECOPS_IMPLEMENTATION.md).
 
 ## Development workflow
 
@@ -205,8 +214,23 @@ Work proceeds in scoped, documented phases (see `docs/PROJECT_STATUS.md`):
 
 Changes are reviewed and verified before merging; phases are approved by the project owner.
 
+## Core user flows
+
+Two visitor flows are traced end-to-end (database → API → proxy → React → UI)
+in [`docs/CORE_ARTICLE_FLOW.md`](docs/CORE_ARTICLE_FLOW.md):
+
+1. **Open an article** — homepage card click → `/article/:slug` →
+   `GET /api/v1/articles/{slug}` → SQLAlchemy `published`-only query →
+   `ArticlePage` renders title, Markdown body (or excerpt), category, author.
+2. **Search** — homepage search box (350 ms debounce) or `/search?q=...` →
+   `GET /api/v1/articles?q=...` → `title`/`excerpt` ILIKE filter → results or
+   empty state.
+
 ## Documentation
 
+- [`docs/CORE_ARTICLE_FLOW.md`](docs/CORE_ARTICLE_FLOW.md) — end-to-end trace of
+  the article and search flows: architecture, sequence diagrams, layer
+  responsibilities, setup commands, and verification evidence.
 - [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) — phase history, verification evidence,
   known limitations, and current milestone status.
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Docker Compose deployment runbook.
@@ -221,8 +245,9 @@ refactor (Phase 10A), and content/SEO/error-handling improvements (Phase 10B).
   JavaScript will not see per-article tags. Full SEO requires prerendering or SSR.
 - **No sitemap:** a complete `sitemap.xml` needs a backend endpoint listing article URLs.
 - **No frontend test suite:** only `oxlint` + `tsc` build checks exist.
-- **Dev proxy caveat:** the Vite dev proxy targets `127.0.0.1:8001`; ensure a current backend
-  runs there for local development.
+- **Dev proxy target:** the Vite dev proxy defaults to `127.0.0.1:8001`; set
+  `VITE_API_PROXY_TARGET` in `apps/frontend/.env` when developing against the
+  Docker stack.
 - **Login rate limiter** is in-memory per process (fine for single-instance local use).
 - **RSS ingestion** is manual/on-demand; scheduled fetching is future work.
 - HTTPS/domain deployment and VPS hosting are not yet configured.

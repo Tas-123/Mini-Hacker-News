@@ -211,6 +211,26 @@ class PublicAPITestCase(unittest.TestCase):
         draft_status, _ = call_asgi("GET", "/api/v1/articles/unpublished-draft-story")
         self.assertEqual(draft_status, 404)
 
+    def test_article_detail_nullable_content_and_nested_category(self) -> None:
+        status, data = call_asgi("GET", "/api/v1/articles/banking-trojan-campaign")
+        self.assertEqual(status, 200)
+        self.assertIsNone(data["content"])
+        self.assertEqual(data["excerpt"], "Phishing lure delivers new loader.")
+        self.assertEqual(data["category"]["name"], "Malware")
+        self.assertEqual(data["category"]["slug"], "malware")
+
+    def test_article_search_empty_results(self) -> None:
+        status, data = call_asgi("GET", "/api/v1/articles", {"q": "zzzz-no-such-term"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 0)
+        self.assertEqual(data["items"], [])
+        self.assertEqual(data["total_pages"], 1)
+
+    def test_article_search_whitespace_query_ignored(self) -> None:
+        status, data = call_asgi("GET", "/api/v1/articles", {"q": "   "})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 3)
+
     def test_unknown_article_returns_404(self) -> None:
         status, data = call_asgi("GET", "/api/v1/articles/does-not-exist")
         self.assertEqual(status, 404)

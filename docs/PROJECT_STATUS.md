@@ -1,13 +1,13 @@
 # Mini Hacker News — Project Status
 
 **Last Updated:** 2026-12-18  
-**Current Phase:** Phase 10C — Security Hardening (**APPROVED** — implementation + independent audit complete)  
-**Next Milestone:** Phase 10D — TBD (awaiting owner decision)
+**Current Phase:** Phase 12A — DevSecOps Foundation (**Implemented, Awaiting Approval**)  
+**Next Milestone:** Commit Phase 11B + presentation + 12A work (awaiting owner approval)
 
 ---
 
 ## Architecture & Environment Summary
-- **Frontend:** React 19, TypeScript, Vite (`apps/frontend`, dev port `5173`, `/api` proxy → `http://127.0.0.1:8001`)
+- **Frontend:** React 19, TypeScript, Vite (`apps/frontend`, dev port `5173`, `/api` proxy → `VITE_API_PROXY_TARGET`, default `http://127.0.0.1:8001`)
 - **Backend:** FastAPI, Pydantic v2, SQLAlchemy 2.x (synchronous), Alembic, Uvicorn (`apps/backend`, Python `3.14.11` in `.venv`)
 - **Database:** PostgreSQL 16 Alpine via Docker Compose (`mini-hacker-news-postgres` on `127.0.0.1:5433->5432`)
 - **Git / GitHub:** `main` branch connected to `https://github.com/Tas-123/Mini-Hacker-News.git` (initial commit `57074582e783fcba092918195bdcb6a4a72fe1f0`; Phase 3–6 changes currently uncommitted locally per workflow rules)
@@ -288,8 +288,54 @@ Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Adm
 - Uvicorn `--proxy-headers` intentionally not enabled (backend reads `X-Real-IP` directly; avoids double proxy-header semantics).
 
 #### Next Steps
-- Phase 10B and Phase 10C changes (plus README) remain uncommitted pending owner review; commit/push awaits explicit approval.
+- ~~Phase 10B and Phase 10C changes remain uncommitted~~ — committed and pushed as `0ca478d` after owner approval.
 - Phase 10D scope TBD — candidate items from prior phases: sitemap endpoint, SSR/prerendering for SEO, RSS scheduling, persistent rate limiting.
+
+### Phase 11A — Core Article Flow Audit — **COMPLETE (read-only)**
+- Traced one published article (id=1) end-to-end: PostgreSQL → SQLAlchemy → FastAPI → Nginx → React → UI; verified live via psql + curl.
+- Assessed local setup, tests, layer responsibilities, and feature complexity; recommended Phase 11B scope (docs + proxy fix + small tests).
+
+### Phase 11B — Core Flows, Documentation & Verification — **IMPLEMENTED & VERIFIED, AWAITING APPROVAL**
+#### Decisions
+- **Dev proxy mismatch resolved via configuration, not infrastructure:** `vite.config.ts` now reads `VITE_API_PROXY_TARGET` (default `http://127.0.0.1:8001` unchanged); `apps/frontend/.env.example` documents pointing it at the Docker stack (`http://localhost:8080`). No compose/Dockerfile changes.
+- **Tests added only where coverage was missing:** 3 new backend tests — nullable `content` + nested category serialization, empty search results, whitespace-query ignored. No duplication of existing coverage; no frontend test infra introduced.
+- **Documentation centralized:** new `docs/CORE_ARTICLE_FLOW.md` traces both scenarios (article click, search) with Mermaid diagrams, layer responsibilities, exact PowerShell setup commands, and honest verification status. README updated with scenario summaries, doc links, corrected test counts (22→32), and the env-var proxy note.
+
+#### Files Changed
+- `apps/frontend/vite.config.ts` (env-configurable proxy target)
+- `apps/frontend/.env.example` (new — documents `VITE_API_PROXY_TARGET`)
+- `apps/backend/tests/test_public_api.py` (+3 tests)
+- `docs/CORE_ARTICLE_FLOW.md` (new — central technical doc)
+- `README.md` (scenarios section, doc links, test counts, proxy note)
+- `docs/PROJECT_STATUS.md` (this entry)
+
+#### Verification Evidence (Phase 11B)
+- **Backend tests:** `python -m unittest discover -s tests` — **32/32 passed** (29 prior + 3 new).
+- **Frontend:** `npm run lint` clean; `npm run build` succeeded (tsc + vite, 0 errors).
+- **Live API checks (Docker :8080):** article detail 200 with nested category + `content:null`; `?q=malware` → total 1 correct slug; `?q=zzzznomatch` → total 0 empty items; `/`, `/article/<slug>`, `/search?q=malware` all 200.
+- **Compose:** `docker compose config` valid; no containers restarted/rebuilt; DB untouched.
+- **Not re-verified:** interactive browser click-through this phase (API + prior-phase evidence only); `VITE_API_PROXY_TARGET` path documented but not exercised live.
+
+#### Remaining Limitations / Tasks
+- No frontend automated test suite; SPA SEO limitation; no sitemap; in-memory rate limiter — all previously documented.
+- Awaiting owner approval before commit/push.
+
+### Presentation Deliverables — **GENERATED, AWAITING APPROVAL**
+- `docs/presentation/Mini_Hacker_News_Technical_Presentation.pptx` — **9 slides**, all-native editable shapes/connectors/text (no screenshots): intro, swim-lane architecture (request ↓ / response ↑), article-click sequence (16 messages), **article-click end-to-end connected-block diagram (request row → response row, added per owner request)**, search sequence (16 messages + both outcomes), layer-responsibility table, verified test evidence, live-demo URLs, conclusion.
+- `docs/presentation/Mini_Hacker_News_Architecture_and_Flow_Guide.docx` — 13 sections covering overview, architecture, both sequences with request/response explanations, layer table, source-file reference table, test evidence, limitations, talking points; Mermaid source preserved in code blocks.
+- `docs/presentation/build_deliverables.py` — generator script (python-pptx + python-docx) for reproducibility.
+- `docs/presentation/preview/slide*.png` — renders produced via Aspose.Slides for layout verification.
+- `docs/PRESENTATION_DEMO_GUIDE.md` — demo runbook (created earlier this phase).
+- Verification: pptx re-opened programmatically (8 slides, all shapes within 13.333×7.5in bounds, 0 text-box overlaps on sequence slides); docx re-opened (13 headings, 6 tables). PowerPoint COM export unavailable on this machine — visual check done via rendered PNGs + geometric checks.
+- Tooling note: `python-pptx`, `python-docx`, `aspose.slides` installed into `.venv` (dev-only, not app dependencies).
+
+### Phase 12A — DevSecOps Foundation — **IMPLEMENTED, AWAITING APPROVAL**
+- New `.github/workflows/ci-security.yml`: 5 jobs (backend unittest, frontend lint+build, pip-audit, npm audit, Gitleaks) on push/PR to main; `contents: read` only; all actions pinned to commit SHAs.
+- Deviation from spec noted honestly: suite is `unittest` (not pytest) → CI runs `python -m unittest discover -s tests -v`; tests use in-memory SQLite so **no Postgres service needed in CI**.
+- New `docs/DEVSECOPS_IMPLEMENTATION.md` (beginner guide) + README DevSecOps section.
+- Local verification: backend **32/32 pass**; lint clean; build OK; `pip-audit` **0 vulns**; `npm audit --audit-level=high` **0 vulns**; `gitleaks git` **0 leaks** (dir-scan hits all inside `.venv` = vendor false positives).
+- Workflow YAML validated locally; **has not run on GitHub yet** — first run occurs on next push/PR.
+- Not committed/pushed; awaiting owner approval.
 
 ---
 
