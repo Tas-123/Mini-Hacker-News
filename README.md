@@ -74,7 +74,7 @@ flowchart LR
 
 ## Frontend architecture
 
-The frontend was deliberately refactored (Phases 10A–10B) into a small modular structure:
+The frontend was deliberately refactored (Phases 10A–10C) into a small modular structure:
 
 ```text
 apps/frontend/src/
@@ -159,6 +159,48 @@ Create the first admin user (interactive or via env vars):
 
 Full deployment details (env vars, backups, HTTPS notes): [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+#### Quick start — Windows CMD
+
+From an initial setup (`copy .env.example .env`, then set `SECRET_KEY` and
+`POSTGRES_PASSWORD`), the whole stack can be built, started, verified, and stopped
+with plain Command Prompt commands:
+
+```bat
+cd /d E:\Mini-Hacker-News
+
+docker --version
+docker compose version
+
+docker compose config --quiet
+docker compose up -d
+
+docker compose ps
+docker ps
+
+start http://localhost:8080
+
+curl.exe http://localhost:8080/api/v1/health
+
+curl.exe http://localhost:8080/api/v1/articles/critical-security-vulnerability-puts-enterprise-systems-at-risk
+
+curl.exe "http://localhost:8080/api/v1/articles?q=malware"
+```
+
+Logs and shutdown:
+
+```bat
+docker compose logs --tail=100
+docker compose logs --tail=100 backend
+docker compose logs --tail=100 frontend
+docker compose logs --tail=100 postgres
+
+docker compose stop
+docker compose up -d
+```
+
+> **Warning:** avoid `docker compose down -v` unless you intentionally want to
+> remove Docker volumes — it can delete the PostgreSQL database data.
+
 ### Local development
 
 ```powershell
@@ -195,10 +237,23 @@ manual/browser checks.
 ## DevSecOps & CI
 
 A GitHub Actions workflow (`.github/workflows/ci-security.yml`) runs on every push to
-`main` and every PR: backend unittest suite, frontend lint + production build,
-`pip-audit` and `npm audit` dependency scans, and a Gitleaks secret scan — all with
-minimal permissions and SHA-pinned actions. Details, local results, and how to
-investigate failures: [`docs/DEVSECOPS_IMPLEMENTATION.md`](docs/DEVSECOPS_IMPLEMENTATION.md).
+`main` and every PR targeting `main`. It defines five parallel jobs: the backend
+`unittest` suite (32 tests, in-memory SQLite — no Postgres service needed), frontend
+`npm ci` + oxlint + production build (`tsc -b && vite build`), `pip-audit` on
+`apps/backend/requirements.txt`, `npm audit --audit-level=high` on the frontend
+lockfile, and a Gitleaks secret scan over full git history. All actions are pinned
+to commit SHAs, permissions are `contents: read` only, each job has a 15-minute
+timeout, and a concurrency group cancels stale runs on the same ref.
+
+Current status: **implemented and syntax-verified locally; first GitHub run was
+triggered by the push that introduced it — check the repo's Actions tab for the
+authoritative result.** Local baseline at implementation time: 32/32 backend tests
+pass, lint/build clean, 0 dependency vulnerabilities, 0 secrets found.
+
+Known limitations: no Postgres service in CI (tests use SQLite overrides), no
+coverage measurement, `npm audit` only fails on high/critical findings, and no
+deployment job (verification only, by design). Full details, pipeline diagram, and
+investigation guide: [`docs/DEVSECOPS_IMPLEMENTATION.md`](docs/DEVSECOPS_IMPLEMENTATION.md).
 
 ## Development workflow
 
@@ -237,7 +292,10 @@ in [`docs/CORE_ARTICLE_FLOW.md`](docs/CORE_ARTICLE_FLOW.md):
 
 Completed milestones: frontend MVP (Phases 1–4), backend API + admin CMS (Phases 5–7),
 RSS ingestion pipeline (Phase 8), containerized deployment (Phase 9), frontend foundation
-refactor (Phase 10A), and content/SEO/error-handling improvements (Phase 10B).
+refactor (Phase 10A), UI/UX + security hardening (Phases 10B–10C), core article-flow
+documentation and verification (Phase 11), and the DevSecOps CI foundation (Phase 12A).
+Presentation deliverables (technical deck + architecture guide) live under
+`docs/presentation/` with a demo script in `docs/PRESENTATION_DEMO_GUIDE.md`.
 
 ## Known limitations & future work
 
