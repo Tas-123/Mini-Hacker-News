@@ -1,8 +1,8 @@
 # Mini Hacker News — Project Status
 
-**Last Updated:** 2026-12-18  
-**Current Phase:** Phase 12A — DevSecOps Foundation (**Implemented, Awaiting Approval**)  
-**Next Milestone:** Commit Phase 11B + presentation + 12A work (awaiting owner approval)
+**Last Updated:** 2026-12-23  
+**Current Phase:** Post-Phase-12A cleanup — frontend audit complete, awaiting commit approval  
+**Next Milestone:** Commit frontend README replacement + this status update (presentation files pending separately)
 
 ---
 
@@ -335,7 +335,16 @@ Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Adm
 - New `docs/DEVSECOPS_IMPLEMENTATION.md` (beginner guide) + README DevSecOps section.
 - Local verification: backend **32/32 pass**; lint clean; build OK; `pip-audit` **0 vulns**; `npm audit --audit-level=high` **0 vulns**; `gitleaks git` **0 leaks** (dir-scan hits all inside `.venv` = vendor false positives).
 - Workflow YAML validated locally; **has not run on GitHub yet** — first run occurs on next push/PR.
-- Not committed/pushed; awaiting owner approval.
+- **Status update (2026-12-21):** Approved after independent audit (approve-with-minor-notes); audit recommendations applied (pip-audit pinned `==2.10.1`, 15-min job timeouts, concurrency group). Committed+pushed as `26340fc` together with Phase 11B + presentation deliverables; README update pushed separately as `95e0d2d`.
+- **GitHub Actions result (run `51319104872`, verified 2026-12-23):** 4 of 5 jobs passed. `backend-tests` failed during module import — `app.core.config` requires `DATABASE_URL` and `SECRET_KEY`, which the CI job does not set (Python 3.14 setup and `pip install -r requirements.txt` both succeeded). The other four jobs (frontend lint+build, pip-audit, npm audit, Gitleaks) passed. **CI fix pending:** provide test-safe env vars (e.g., `DATABASE_URL=sqlite:///:memory:`-compatible value or test settings) in the backend-tests job — deliberately not fixed in this cleanup task.
+
+### Frontend Cleanup Audit & Tidy (2026-12-23) — **COMPLETE, AWAITING COMMIT APPROVAL**
+- **Audit finding:** No functional cleanup required — every `src/` file, export, hook, type, and all 113 `App.css` classes verified in use; all API modules route through `apiRequest`; no duplicates or dead code.
+- **Git history check:** MVP mock layer (`data/articles.ts`, `assets/hero.png`, `vite.svg`, `react.svg`) fully removed in Phase 10A (`bc71548`); zero dangling references remain.
+- **Deployment dependency check:** `public/favicon.svg` + `robots.txt` referenced by `index.html`/nginx; `.dockerignore` already excludes `backup/`, `dist/`, `node_modules/`, `.env*`; CI uses only `package*.json` + `src/`.
+- **Action:** deleted `apps/frontend/backup/` (3 gitignored MVP snapshot files — untracked, unreferenced, docker-excluded). Replaced stale Vite-template `apps/frontend/README.md` with a project-specific frontend guide.
+- **Post-cleanup verification:** `npm run lint` clean (0 warnings); `npm run build` success (208 modules, ~1.9s); `docker compose config --quiet` valid; all 3 containers healthy (`backend`/`frontend`/`postgres`, up 20h); API checks 200 (`/health` → `{"status":"ok","database":"connected"}`, article detail, `?q=malware` search, `/`); browser-verified homepage render, article detail page, category page, search results + empty state.
+- **Limitations:** `apps/frontend/dist/` and `node_modules/` intentionally kept (regenerable/required); `docs/presentation/~$…docx` Word lock file is transient (close Word before `git add -A`).
 
 ---
 
