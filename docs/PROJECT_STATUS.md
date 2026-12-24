@@ -1,8 +1,8 @@
 # Mini Hacker News — Project Status
 
 **Last Updated:** 2026-12-23  
-**Current Phase:** Post-Phase-12A cleanup — frontend audit complete, awaiting commit approval  
-**Next Milestone:** Commit frontend README replacement + this status update (presentation files pending separately)
+**Current Phase:** Phase 12B — CI Stabilization (**Implemented, Awaiting Approval**)  
+**Next Milestone:** Commit 12B CI fix + docs (awaiting owner approval); presentation files still pending separately
 
 ---
 
@@ -345,6 +345,14 @@ Ingests external cybersecurity RSS 2.0/Atom feeds into a local review queue. Adm
 - **Action:** deleted `apps/frontend/backup/` (3 gitignored MVP snapshot files — untracked, unreferenced, docker-excluded). Replaced stale Vite-template `apps/frontend/README.md` with a project-specific frontend guide.
 - **Post-cleanup verification:** `npm run lint` clean (0 warnings); `npm run build` success (208 modules, ~1.9s); `docker compose config --quiet` valid; all 3 containers healthy (`backend`/`frontend`/`postgres`, up 20h); API checks 200 (`/health` → `{"status":"ok","database":"connected"}`, article detail, `?q=malware` search, `/`); browser-verified homepage render, article detail page, category page, search results + empty state.
 - **Limitations:** `apps/frontend/dist/` and `node_modules/` intentionally kept (regenerable/required); `docs/presentation/~$…docx` Word lock file is transient (close Word before `git add -A`).
+- **Commit:** `11e1b05` pushed 2026-12-23.
+
+### Phase 12B — CI Stabilization — **IMPLEMENTED, AWAITING APPROVAL**
+- **Confirmed root cause:** GitHub Actions run `51529386612` (job `159251821071`) — Python 3.14 setup + `pip install` succeeded, but all 4 test modules failed at import: `Settings()` (`app/core/config.py`) requires `DATABASE_URL` and `SECRET_KEY`; CI checkout has no `.env` (gitignored, local-only). Not a Python 3.14 issue.
+- **Fix:** added isolated step-level `env` to the `backend-tests` job in `.github/workflows/ci-security.yml`: `APP_ENV=development`, `DATABASE_URL=sqlite:///:memory:`, `SECRET_KEY=ci-only-not-a-production-key`. No real credentials; every test class already overrides `get_db` with in-memory SQLite, so values are never used for data. Production secret validation untouched; permissions/SHAs/timeouts/concurrency unchanged; Gitleaks clean on the workflow file.
+- **Local verification (CI-like env):** `APP_ENV=development DATABASE_URL=sqlite:///:memory: SECRET_KEY=ci-only-not-a-production-key python -m unittest discover -s tests` → **32/32 pass** (5.3s); `Settings()` confirmed resolving env vars; workflow YAML valid.
+- **Pending:** remote re-run on next push — do not claim green until Actions shows `backend-tests` passing.
+- Docs updated: `docs/DEVSECOPS_IMPLEMENTATION.md` §5 + §13.
 
 ---
 

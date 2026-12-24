@@ -84,6 +84,16 @@ Job `backend-tests` (`ci-security.yml`):
 4. `python -m unittest discover -s tests -v` — runs the suite from
    `apps/backend/`.
 
+> **CI environment variables:** `Settings()` (`app/core/config.py`) validates
+> required env vars (`DATABASE_URL`, `SECRET_KEY`) at import time. Local dev
+> gets them from the repo-root `.env` (gitignored, absent in CI), so the test
+> step sets isolated non-production values:
+> `APP_ENV=development`, `DATABASE_URL=sqlite:///:memory:`,
+> `SECRET_KEY=ci-only-not-a-production-key`. These are placeholders only —
+> every test class overrides `get_db` with its own in-memory SQLite engine,
+> so the values are never used for real data, and production secret
+> validation (`APP_ENV=production` checks) is untouched.
+
 > **Note:** the suite uses `unittest`, not pytest, and swaps the real database
 > for an in-memory SQLite session (`get_db` dependency override in each test
 > file). Therefore **no PostgreSQL service is needed in CI** — this is
@@ -201,10 +211,12 @@ flowchart TD
 | Gitleaks (git history) | `gitleaks git .` | **0 leaks** (4 commits) |
 | Workflow YAML | parsed with PyYAML | valid; 5 jobs; `contents: read` only |
 
-**GitHub Actions status:** the workflow is implemented and syntax-validated
-locally, but has **not yet run on GitHub** — it will execute on the next
-push/PR after this work is committed. Do not assume it is green until the
-Actions tab shows a successful run.
+**GitHub Actions status:** run `51319104872` executed on GitHub — 4 of 5 jobs
+passed; `backend-tests` initially failed because `Settings()` requires
+`DATABASE_URL`/`SECRET_KEY` at import time and CI has no `.env`. Fixed in
+Phase 12B by adding isolated test env vars to the job (see §5). Remote
+re-verification pending the next push — do not assume green until the
+Actions tab shows a successful `backend-tests` run.
 
 ## 14. Known limitations & future improvements
 

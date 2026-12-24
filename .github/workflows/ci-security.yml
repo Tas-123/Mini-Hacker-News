@@ -46,6 +46,14 @@ jobs:
 
       - name: Run backend test suite
         working-directory: apps/backend
+        # Isolated, non-production settings: the suite overrides get_db with
+        # in-memory SQLite, so these values are never used for real data.
+        # Required because Settings() validates env at import time and CI has
+        # no .env file (unlike local dev).
+        env:
+          APP_ENV: development
+          DATABASE_URL: "sqlite:///:memory:"
+          SECRET_KEY: "ci-only-not-a-production-key"
         run: python -m unittest discover -s tests -v
 
   # ------------------------------------------------------------------
